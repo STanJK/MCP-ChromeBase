@@ -240,7 +240,7 @@
       const prefix='cb-sprite-'+(++uid);
       art.innerHTML=team==='r'?bv(prefix):m1(prefix);
     }
-    if(unit.smoke==='active'&&!unit.dead)add(svg,'rect',{x:2,y:2,width:width-4,height:height-4,rx:7,fill:'#d3d3d3','fill-opacity':.2,'data-layer':'smoke'});
+    if(unit.smoke==='active'&&!unit.dead)add(svg,'rect',{x:2,y:2,width:width-4,height:height-4,rx:7,fill:'#d3d3d3','fill-opacity':.7,'data-layer':'smoke'});
     outline(svg,width,height);
     if(rear&&index===1)grass(svg);
     if(rear&&index===0)wall(svg,team);

@@ -64,7 +64,7 @@ test('renderer draws both sides facing inward and keeps smoke below status overl
     const smoked=blueFront.children[1].children;
     const haze=smoked.findIndex(n=>n.attrs['data-layer']==='smoke');
     assert.ok(haze>0&&haze<smoked.findIndex(n=>n.tag==='text'));
-    assert.equal(smoked[haze].attrs['fill-opacity'],'0.2');
+    assert.equal(smoked[haze].attrs['fill-opacity'],'0.7');
     assert.equal(smoked[haze].attrs.fill,'#d3d3d3');
     assert.equal(red.attrs.viewBox,'0 0 256 512');
     assert.ok(red.children[0].attrs.transform.includes('scale(2.18)'));
