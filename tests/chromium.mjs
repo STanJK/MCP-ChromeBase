@@ -40,6 +40,8 @@ const launch=async()=>{
   context.on('console',m=>{if(m.type()==='error') console.log('Browser error:',m.text().slice(0,200));});
   const sw=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
   const page=await context.newPage();
+  await context.route('https://chatgpt.com/**',route=>route.fulfill({contentType:'text/html',body:
+    '<html><body><main><div data-final-response style="width:550px">Fixture</div></main></body></html>'}));
   page.on('pageerror',e=>console.log('UI error:',e.message));
   await page.goto('chrome-extension://'+new URL(sw.url()).host+'/panel.html');
   return {context,page,sw};
@@ -55,6 +57,26 @@ try{
   await page.locator('.smoke').waitFor();
   assert.equal(await page.locator('.smoke').innerText(),'R02');
   console.log('Chrome sandbox, offscreen worker, state and board passed');
+  const chat=await context.newPage();
+  await chat.goto('https://chatgpt.com/c/local-fixture');
+  await chat.bringToFront();
+  const tabId=await page.evaluate(async()=> (await chrome.tabs.query({url:'https://chatgpt.com/*'}))[0].id);
+  await page.evaluate(tabId=>new Promise((resolve,reject)=>{
+    const port=chrome.runtime.connect({name:'management'});
+    port.onMessage.addListener(m=>{
+      if(m.seq!==1)return;
+      port.disconnect();
+      if(m.error)reject(new Error(m.error));else resolve();
+    });
+    port.postMessage({seq:1,action:'pin',tabId,position:'right'});
+  }),tabId);
+  const card=chat.locator('body > div');
+  await card.waitFor();
+  assert.ok(await card.evaluate(node=>!node.shadowRoot && node.offsetWidth>0));
+  await chat.evaluate(()=>history.pushState(null,'','/c/other-fixture'));
+  await card.waitFor({state:'detached'});
+  console.log('Projection and conversation switch passed on a local page fixture');
+  await chat.close();
   await click('[data-tab="access"]');
   await page.fill('#admin','test-passphrase');
   await click('#unlock');
