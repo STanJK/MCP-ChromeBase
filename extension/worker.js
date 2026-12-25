@@ -1,68 +1,85 @@
-import {runTunnel, TunnelError} from './tunnel.mjs';
+import {createEngine} from './engine.mjs';
+import {database,UserError,requireThat} from './vault.mjs';
+import {registerRunner} from './runner.mjs';
 
-chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true})
-  .catch(() => console.error('无法绑定侧栏'));
+const admins=new Set();
+let display=null, expiryTimer, previous;
+const engine=createEngine(database(),{
+  schedule(when) {
+    clearTimeout(expiryTimer);
+    if (when) expiryTimer=setTimeout(check,Math.min(2147483647, Math.max(0,when-Date.now())));
+  },
+  notify(progress) {
+    // Status updates are also visible while the operator UI is closed.
+    void chrome.action.setBadgeText({text:progress.startsWith('已连接')?'ON':''});
+    for (const port of admins) {
+      try { port.postMessage({changed:true}); } catch { admins.delete(port); }
+    }
+    render();
+  }
+});
+async function check() {
+  try { await engine.tick(); }
+  catch { await chrome.action.setBadgeText({text:'!'}); }
+}
 
-let owner = null;
+function render() {
+  if (!display) return;
+  const views=engine.view(), body=JSON.stringify(views);
+  if (body===previous) return;
+  previous=body;
+  try { display.postMessage({views}); } catch { display=null; }
+}
+function unpin() {
+  display?.disconnect();
+  display=null;
+  previous=null;
+}
+async function pin(tabId,position) {
+  requireThat(Number.isInteger(tabId) && ['right','left','inline','overlay','fullscreen'].includes(position),'请选择显示位置');
+  const tab=await chrome.tabs.get(tabId);
+  requireThat(tab.active && tab.url?.startsWith('https://chatgpt.com/'),'请切回 ChatGPT 网页，再从侧栏投放');
+  unpin();
+  const [frame]=await chrome.scripting.executeScript({target:{tabId},world:'ISOLATED',files:['web-view.js']});
+  requireThat(frame?.documentId && frame.result===true,'无法挂载网页视图，请刷新页面');
+  const port=chrome.tabs.connect(tabId,{name:'chromebase-view',documentId:frame.documentId});
+  port.onDisconnect.addListener(()=>{if(display===port)display=null;});
+  display=port;
+  port.postMessage({position});
+  render();
+}
 
-chrome.runtime.onConnect.addListener(port => {
-  if (port.name !== 'tunnel' || port.sender?.id !== chrome.runtime.id ||
-      port.sender.url !== chrome.runtime.getURL('panel.html')) {
-    port.disconnect();
+chrome.runtime.onConnect.addListener(port=>{
+  const {sender}=port;
+  if (sender?.id!==chrome.runtime.id) return port.disconnect();
+  if (port.name==='runner' && sender.url===chrome.runtime.getURL('offscreen.html')) {
+    registerRunner(port);
     return;
   }
-  const controller = new AbortController();
-  let sequence = 0, pending, config, started = false;
-  const send = message => {
-    if (!controller.signal.aborted) port.postMessage(message);
-  };
-  function close() {
-    controller.abort();
-    config = undefined;
-    if (owner === port) owner = null;
-  }
-  port.onDisconnect.addListener(close);
-  function dispatch(request, signal, deadline) {
-    return new Promise((resolve,reject) => {
-      signal.throwIfAborted();
-      const seq = ++sequence;
-      const cancel = () => {
-        pending = undefined;
-        reject(signal.reason);
-        send({type:'cancel',seq});
-      };
-      pending = {seq,finish(response) {
-        signal.removeEventListener('abort',cancel);
-        pending = undefined;
-        resolve(response);
-      }};
-      signal.addEventListener('abort',cancel,{once:true});
-      send({type:'rpc',seq,request,expires:Number.isFinite(deadline) ? performance.timeOrigin + deadline : null});
-    });
-  }
-  port.onMessage.addListener(async msg => {
-    if (controller.signal.aborted) return;
-    if (msg.type === 'prepare' && !config && !started) {
-      if (owner) {
-        send({type:'error',text:'另一个面板正在使用 Tunnel'});
-        close();
-        return;
-      }
-      owner = port;
-      config = {id:msg.id,key:msg.key};
-      send({type:'ready'});
-    } else if (msg.type === 'reply' && pending && msg.seq === pending.seq) {
-      pending.finish(msg.response);
-    } else if (msg.type === 'start' && config && !started) {
-      started = true;
-      try {
-        await runTunnel({...config,signal:controller.signal,handle:dispatch,
-          report:text => send({type:'status',text})});
-      } catch (error) {
-        send({type:'error',text:error instanceof TunnelError ? error.message : 'Tunnel 已停止，请重新连接'});
-      } finally {
-        close();
-      }
+  if (port.name!=='management' || sender.url!==chrome.runtime.getURL('panel.html') || sender.frameId>0)
+    return port.disconnect();
+  const operator={until:0};
+  admins.add(port);
+  port.onDisconnect.addListener(()=>{admins.delete(port);operator.until=0;});
+  port.onMessage.addListener(async msg=>{
+    if (!msg || !Number.isInteger(msg.seq)) return;
+    let reply;
+    try {
+      if (msg.action==='pin') { await engine.boot(); await pin(msg.tabId,msg.position); }
+      else if (msg.action==='unpin') unpin();
+      else reply={data:await engine.manage(msg,operator)};
+    } catch (err) {
+      reply={error:err instanceof UserError ? err.message : '操作未完成，请检查扩展权限、模块及本地存储'};
     }
+    if (admins.has(port)) port.postMessage({seq:msg.seq,...reply});
   });
 });
+
+async function start() {
+  await chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:true});
+  if (!await chrome.alarms.get('lease')) await chrome.alarms.create('lease',{periodInMinutes:0.5});
+  await check();
+}
+chrome.runtime.onStartup.addListener(start);
+chrome.runtime.onInstalled.addListener(start);
+chrome.alarms.onAlarm.addListener(alarm=>{if(alarm.name==='lease')void check();});

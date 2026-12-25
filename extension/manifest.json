@@ -2,29 +2,18 @@
   "manifest_version": 3,
   "minimum_chrome_version": "122",
   "name": "MCP-ChromeBase",
-  "description": "在侧栏运行可信的本地 MCP 模块，可手动连接 OpenAI Secure MCP Tunnel。",
-  "version": "0.2.0",
-  "permissions": [
-    "sidePanel"
-  ],
-  "side_panel": {
-    "default_path": "panel.html"
-  },
-  "action": {
-    "default_title": "打开 MCP 模块台"
-  },
-  "background": {
-    "service_worker": "worker.js",
-    "type": "module"
-  },
-  "options_ui": {
-    "page": "panel.html",
-    "open_in_tab": true
-  },
+  "description": "在本机管理模块、授权和 Secure MCP Tunnel，按需将只读视图投到 ChatGPT 网页。",
+  "version": "0.3.0",
+  "permissions": ["sidePanel","alarms","offscreen","scripting"],
+  "host_permissions": ["https://api.openai.com/*"],
+  "optional_host_permissions": ["https://chatgpt.com/*"],
+  "side_panel": {"default_path": "panel.html"},
+  "action": {"default_title": "打开 ChromeBase"},
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "options_ui": {"page": "panel.html", "open_in_tab": true},
+  "sandbox": {"pages":["sandbox.html"]},
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://api.openai.com; base-uri 'none'; frame-src 'none'; form-action 'none'"
-  },
-  "host_permissions": [
-    "https://api.openai.com/*"
-  ]
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self' https://api.openai.com; base-uri 'none'; frame-src 'self'; form-action 'none'",
+    "sandbox": "sandbox allow-scripts; default-src 'none'; script-src 'self' blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
 }

@@ -2,36 +2,98 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>MCP 模块台</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MCP-ChromeBase</title>
   <link rel="stylesheet" href="panel.css">
   <script type="module" src="panel.mjs"></script>
 </head>
 <body>
   <header>
-    <div><small>MCP / CHROMEBASE</small><h1>模块台</h1></div>
-    <button id="rescan" title="重读目录并停用当前模块">重新扫描</button>
+    <div><small>CHROMEBASE　/　03</small><h1>模块台</h1></div>
+    <button id="scan">重新扫描</button>
   </header>
-  <p class="hint">默认离线。模块共享扩展权限，只加载可信代码。</p>
-  <section class="log">
-    <div class="line"><h2>Secure MCP Tunnel</h2><button id="stop" hidden>断开</button></div>
-    <p id="status" role="status">未连接</p>
-    <details id="setup">
-      <summary>选择模块并连接</summary>
-      <div id="share"></div>
-      <label>Tunnel ID<input id="tunnelId" placeholder="tunnel_…" autocomplete="off" spellcheck="false"></label>
-      <label>运行密钥<input id="key" type="password" autocomplete="off" spellcheck="false"></label>
-      <p>仅本次使用。所选模块的全部工具将可被远端调用。请使用独立 Tunnel 和受限密钥，保持面板打开。</p>
-      <button class="primary" id="connect" disabled>连接并共享所选模块</button>
-    </details>
-    <button id="again" hidden>重新载入后配置</button>
+  <section class="connection">
+    <div class="line"><b id="status" role="status">正在加载…</b><button id="revoke" hidden>撤销会话</button></div>
+    <p id="session">本地模式</p>
   </section>
-  <main id="modules">正在读取 module/ …</main>
-  <section class="log">
-    <div class="line"><h2>调用记录</h2><button id="list">列出工具</button></div>
-    <p id="summary" role="status">还没有调用</p>
-    <details><summary>查看最近一次 JSON-RPC</summary><pre id="output"></pre></details>
-  </section>
-  <footer>0.2.0　/　MCP-ChromeBase</footer>
+  <div id="notice" role="alert" hidden></div>
+  <nav>
+    <button data-tab="board" aria-pressed="true">模块</button>
+    <button data-tab="access">授权</button>
+    <button data-tab="activity">记录</button>
+  </nav>
+  <main id="board">
+    <section class="log">
+      <div class="line"><h2>网页显示</h2><button id="unpin">收回</button></div>
+      <div class="line">
+        <select id="position" aria-label="显示位置">
+          <option value="right">右侧自适应</option><option value="left">左侧</option>
+          <option value="inline">最新回复下方</option><option value="overlay">浮窗</option>
+          <option value="fullscreen">网页全屏</option>
+        </select>
+        <button class="primary" id="pin">投到 ChatGPT</button>
+      </div>
+      <p>仅投放到当前 ChatGPT 标签页。切换对话后自动收起。</p>
+    </section>
+    <div id="modules"></div>
+    <p class="hint">本地启用不会授予远端权限。要接入 Tunnel，请到「授权」选择工具。</p>
+  </main>
+  <main id="access" hidden>
+    <section class="log">
+      <div class="line"><h2>管理口令</h2><button id="lock" hidden>锁定</button></div>
+      <p id="adminHint"></p>
+      <div class="line" id="login">
+        <input type="password" id="admin" placeholder="管理口令 · 至少 8 位" autocomplete="off" aria-label="管理口令">
+        <button id="unlock" class="primary">解锁</button>
+      </div>
+    </section>
+    <section class="log">
+      <div class="line"><h2>运行凭据</h2><button id="forget" hidden>清除</button></div>
+      <p id="meta"></p>
+      <details id="editor">
+        <summary>配置或更换密钥</summary>
+        <label>Tunnel ID<input id="id" autocomplete="off" spellcheck="false" placeholder="tunnel_…"></label>
+        <label>受限运行密钥<input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+        <label>本地失效时间<input type="datetime-local" id="expiry"></label>
+        <label class="check"><input type="checkbox" id="persist">加密保存在本机，重启后可用</label>
+        <p>使用仅限 Tunnels Read + Use 的短期密钥。本机加密无法防护已失陷的浏览器或系统。</p>
+        <button id="saveKey" class="primary">保存凭据</button>
+      </details>
+    </section>
+    <section class="log">
+      <h2>项目与授权配置</h2>
+      <label>已保存的版本<select id="profiles"></select></label>
+      <details id="profileEditor">
+        <summary>编辑工具权限</summary>
+        <div class="pair">
+          <label>项目<input id="project" value="本机" maxlength="60"></label>
+          <label>配置<input id="name" value="默认" maxlength="60"></label>
+        </div>
+        <div id="grants"></div>
+        <p>同名保存会创建新版本。已有会话沿用签发时的权限。</p>
+        <button id="saveProfile">保存授权配置</button>
+      </details>
+    </section>
+    <section class="log">
+      <h2>签发会话</h2>
+      <p>一个 Tunnel 共用一份授权。取消勾选可在本次会话中缩减权限。</p>
+      <div id="allow"></div>
+      <label>有效时长（分钟）<input type="number" min="1" max="525600" id="minutes" value="1440"></label>
+      <label class="check"><input type="checkbox" id="auto">在有效期内重启自动连接</label>
+      <p>关闭侧栏后仍可运行。到期或撤销后停止，重启不会延长会话。</p>
+      <button id="issue" class="primary wide">签发并连接</button>
+    </section>
+  </main>
+  <main id="activity" hidden>
+    <section class="log">
+      <h2>工具调用</h2>
+      <p>仅保留最近 100 条授权决定和执行状态。省略参数和返回值。</p>
+      <div id="audit"></div>
+    </section>
+    <section class="log">
+      <h2>最近一次本地结果</h2><pre id="result">暂无</pre>
+    </section>
+  </main>
+  <footer>0.3.0　/　MCP-ChromeBase</footer>
 </body>
 </html>

@@ -19,16 +19,17 @@ export function createHost(storage) {
     active.set(id, {tools, state});
     return read;
   }
-  function list() {
+  function list(allowed) {
     const result = [];
     for (const [id, mod] of active) {
       for (const [name, tool] of mod.tools) {
-        result.push({name:id+'__'+name, description:tool.description, inputSchema:tool.inputSchema});
+        if (allowed(id+'__'+name)) result.push({name:id+'__'+name, description:tool.description,
+          inputSchema:tool.inputSchema, annotations:{readOnlyHint:tool.readOnly===true}});
       }
     }
     return result;
   }
-  async function handle(req, {signal,expires} = {}) {
+  async function handle(req, {signal,expires,allowed=()=>true,context} = {}) {
     const base = {jsonrpc:'2.0', id:req?.id ?? null};
     const fail = (code, message) => ({...base, error:{code, message}});
     if (!isRecord(req) || req.jsonrpc !== '2.0' || typeof req.method !== 'string' ||
@@ -38,16 +39,16 @@ export function createHost(storage) {
     if (req.method === 'initialize') return {...base, result:{
       protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(req.params?.protocolVersion)
         ? req.params.protocolVersion : '2025-11-25',
-      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.2.0'}
+      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.3.0'}
     }};
-    if (req.method === 'tools/list') return {...base, result:{tools:list()}};
+    if (req.method === 'tools/list') return {...base, result:{tools:list(allowed)}};
     if (req.method !== 'tools/call') return fail(-32601, '未实现该方法');
     const { name, arguments:args = {} } = req.params ?? {};
     if (typeof name !== 'string' || !isRecord(args)) return fail(-32602, '请提供工具名和参数对象');
     const cut = name.indexOf('__');
     const mod = cut > 0 && active.get(name.slice(0,cut));
     const tool = mod?.tools?.get(name.slice(cut+2));
-    if (!tool) return fail(-32602, '工具未启用或不存在');
+    if (!tool || !allowed(name)) return fail(-32602, '工具未启用或不存在');
     try {
       const check = () => {
         signal?.throwIfAborted();
@@ -55,7 +56,7 @@ export function createHost(storage) {
       };
       check();
       const state = {read:mod.state.read,write(value) { check(); mod.state.write(value); }};
-      const value = await tool.run(args, state, {signal});
+      const value = await tool.run(args, state, {signal,context});
       return {...base, result:{content:[{type:'text',text:JSON.stringify(value ?? null)}]}};
     } catch (error) {
       return {...base, result:{isError:true,content:[{type:'text',text:String(error.message ?? error)}]}};

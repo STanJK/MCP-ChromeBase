@@ -45,7 +45,7 @@ export async function runTunnel({id, key, handle, signal, report = () => {},
   const common = {
     Authorization:'Bearer ' + key,
     'X-Tunnel-Client-Name':'mcp-chromebase',
-    'X-Tunnel-Client-Version':'0.2.0',
+    'X-Tunnel-Client-Version':'0.3.0',
     'X-Tunnel-Client-Instance-Id':crypto.randomUUID(),
     'X-Tunnel-MCP-Server-Info':JSON.stringify({version:1,channels:[{name:'main',proc_affinity:true}]})
   };

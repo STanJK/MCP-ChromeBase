@@ -31,8 +31,25 @@ pre {background:#eff4f1;color:#273c34;border-radius:7px;padding:10px;white-space
 .error {color:#a13522;overflow-wrap:anywhere}
 footer {margin-top:20px}
 [hidden] {display:none!important}
-#setup summary {font-size:14px;font-weight:600;color:#165d50}
-#setup label {display:block;margin:10px 0;font-size:13px}
-#setup input:not([type=checkbox]) {display:block;width:100%;padding:8px;margin-top:3px;border-radius:6px;border:1px solid #cad6cf;font:13px monospace}
-#share input {accent-color:#165d50;vertical-align:middle;margin:0 6px 0 0}
-#connect {width:100%}
+.connection{border-radius:13px;background:#173630;color:#ebfcf5;padding:14px 16px;margin:16px 0 12px}
+.connection b{font-size:14px}.connection p{color:#bcdbd3;white-space:pre-line;margin-bottom:0;overflow-wrap:anywhere}
+.connection button{background:#254f45;color:white;border-color:#477266;font-size:12px}
+nav{display:flex;gap:4px;background:#e5ebe4;border-radius:11px;padding:4px;margin:14px 0}
+nav button{flex:1;border:0;background:none;color:#52675f}
+nav [aria-pressed=true]{background:white;color:#113b32;box-shadow:0 1px 3px #073b2e12}
+label{display:block;margin:9px 0;font-size:12px;color:#415d53}
+label.check{display:flex;align-items:center;gap:7px;font-size:13px;overflow-wrap:anywhere}
+input[type=checkbox]{accent-color:#165d50;width:16px;height:16px;flex-shrink:0}
+input:not([type=checkbox]),label select{display:block;font:14px system-ui;background:#f9fbf8;border:1px solid #c5d3cc;color:#152d28;min-width:0;border-radius:7px;padding:8px;width:100%;margin-top:4px}
+#login input{margin:0}
+button:disabled{cursor:default}
+.line + .line{margin-top:10px}
+#position{flex:1;min-width:0}
+summary{color:#165d50;font-size:14px;font-weight:600}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wide{width:100%}
+#notice{font-size:13px;padding:9px 12px;background:#d9eee4;color:#125342;border-radius:9px;overflow-wrap:anywhere;position:sticky;top:4px;z-index:5}
+#notice.error{color:#852816;background:#ffe7db}
+#audit div{padding:10px 0;border-top:1px solid #e4ebe6;overflow-wrap:anywhere}
+#audit p{margin:4px 0}
+:focus-visible{outline:3px solid #44a497;outline-offset:2px}

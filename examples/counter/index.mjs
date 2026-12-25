@@ -9,4 +9,4 @@ export const tools = [{
     return next;
   }
 }];
-export function render(root, state) { root.textContent = '累计 ' + state.count + ' 次'; }
+export function view(state) { return {title:'累计 '+state.count+' 次'}; }

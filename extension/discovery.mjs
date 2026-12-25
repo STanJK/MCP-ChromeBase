@@ -1,4 +1,4 @@
-// Run in an extension document. The MV3 service worker only opens the side panel.
+// Run in an extension document. The background worker restores only previously approved packages.
 export async function folders(root) {
   const dir = await new Promise((resolve, reject) =>
     root.getDirectory('module', { create: false }, resolve, reject));

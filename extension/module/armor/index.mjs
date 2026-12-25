@@ -29,26 +29,18 @@ export const tools = [
       return s;
     }
   },
-  { name:'state', label:'读盘', description:'读取当前回合和烟幕的最后有效回合。',inputSchema:empty,
+  { name:'state', readOnly:true, label:'读盘', description:'读取当前回合和烟幕的最后有效回合。',inputSchema:empty,
     run(args, state) { noArgs(args); return state.read(); }
   }
 ];
 
-export function render(root, s) {
-  const info = document.createElement('p');
-  info.textContent = '第 ' + s.turn + ' 回合　·　烟幕 ' + Object.keys(s.smoke).length + ' 处';
-  const grid = document.createElement('div');
-  grid.className = 'slots';
-  for (const id of [...units.slice(6), ...units.slice(0,6)]) {
-    const cell = document.createElement('span');
-    cell.className = id[0] + (s.smoke[id] ? ' smoke' : '');
-    cell.textContent = id.toUpperCase();
-    grid.append(cell);
-  }
-  root.append(info, grid);
-  for (const [id, end] of Object.entries(s.smoke)) {
-    const line = document.createElement('p');
-    line.textContent = id.toUpperCase() + ' 烟幕持续至第 ' + end + ' 回合结束';
-    root.append(line);
-  }
+export function view(s) {
+  return {
+    title:'第 '+s.turn+' 回合　·　烟幕 '+Object.keys(s.smoke).length+' 处',
+    columns:6,
+    cells:[...units.slice(6),...units.slice(0,6)].map(id=>({
+      text:id.toUpperCase(),tone:id[0],highlight:!!s.smoke[id]
+    })),
+    detail:Object.entries(s.smoke).map(([id,end])=>id.toUpperCase()+' 烟幕持续至第 '+end+' 回合结束').join(' · ')
+  };
 }

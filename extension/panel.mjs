@@ -1,36 +1,67 @@
 import {scanChrome} from './discovery.mjs';
-import {createHost} from './core.mjs';
-import {validId} from './tunnel.mjs';
-const host = createHost(localStorage);
-const el = (tag, text, cls) => {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (cls) node.className = cls;
+const find=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{
+  const node=document.createElement(tag);
+  if (text!=null) node.textContent=text;
+  if(cls)node.className=cls;
   return node;
 };
-const find = id => document.getElementById(id);
-let seq = 0, session = null, sealed = false;
-const entries = new Map();
-
-// Wipe the setup UI before the first dynamic import. Re-entering a key needs a clean page.
-function sealSetup() {
-  if (sealed) return;
-  sealed = true;
-  find('key').value = '';
-  find('setup').hidden = true;
-  find('setup').replaceChildren();
-  find('again').hidden = !!session;
+const date=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
+const port=chrome.runtime.connect({name:'management'});
+const pending=new Map();
+let seq=0, state, found=[], signature='', timer, disconnected=false;
+function notice(text,error=false) {
+  find('notice').hidden=!text;
+  find('notice').className=error?'error':'';
+  find('notice').textContent=text;
 }
-async function rpc(method, params = {}) {
-  const request = {jsonrpc:'2.0', id:++seq, method, params};
-  const response = await host.handle(request);
-  const error = response.error?.message || (response.result?.isError && response.result.content[0].text);
-  find('summary').className = error ? 'error' : '';
-  find('summary').textContent = error || (method === 'tools/list'
-    ? '已注册 ' + response.result.tools.length + ' 个工具'
-    : params.name + ' · 完成');
-  find('output').textContent = JSON.stringify({request, response}, null, 2);
+function send(action,data={}) {
+  return new Promise((resolve,reject)=>{
+    if(disconnected)throw Error('后台已重启，请重新打开面板');
+    const id=++seq;
+    pending.set(id,{resolve,reject});
+    port.postMessage({...data,action,seq:id});
+  });
 }
+port.onMessage.addListener(msg=>{
+  if(msg.changed) {clearTimeout(timer);timer=setTimeout(refresh,100);return;}
+  const task=pending.get(msg.seq);
+  if (!task)return;
+  pending.delete(msg.seq);
+  if(msg.error)task.reject(Error(msg.error));else task.resolve(msg.data);
+});
+port.onDisconnect.addListener(()=>{
+  disconnected=true;
+  for(const task of pending.values())task.reject(Error('后台已断开'));
+  pending.clear();
+  notice('后台已断开，点击「重新扫描」恢复面板',true);
+});
+function action(button,fn) {
+  const node=typeof button==='string'?find(button):button;
+  node.onclick=async()=>{
+    node.disabled=true;
+    notice('');
+    try {await fn();}
+    catch(e){notice(e.message,true);}
+    finally {node.disabled=false;}
+  };
+}
+async function refresh(){
+  try{paint(await send('info'));}catch(e){notice(e.message,true);}
+}
+async function change(method,args,text) {
+  paint(await send(method,args));
+  if(text)notice(text);
+}
+function check(root,value,text,checked=false) {
+  const label=el('label',null,'check'), input=el('input');
+  input.type='checkbox';
+  input.value=value;
+  input.checked=checked;
+  label.append(input,el('span',text));
+  root.append(label);
+}
+const checked=(id,yes=true)=>[...find(id).querySelectorAll('input')].filter(i=>i.checked===yes).map(i=>i.value);
 function controls(id, tool, update, report) {
   const row = el('div',undefined,'form');
   const keys = Object.keys(tool.inputSchema.properties ?? {});
@@ -56,156 +87,162 @@ function controls(id, tool, update, report) {
     call.disabled = true;
     try {
       report('');
-      await rpc('tools/call', {name:id+'__'+tool.name, arguments:args()});
-      update();
+      const response = await send('local',{name:id+'__'+tool.name,args:args()});
+      const text = response.error?.message ?? response.result?.content?.[0]?.text;
+      find('result').textContent = text ?? '无结果';
+      if (response.error || response.result?.isError) throw Error(text);
+      if (tool.readOnly) report(text);
+      await update();
     } catch (e) { report(e.message); }
     finally { call.disabled = false; }
   };
   row.append(call);
   return row;
 }
-function card({id, title, error}) {
-  const box = el('article'), head = el('div',undefined,'line'), label = el('div');
-  label.append(el('small',id),el('h2',title ?? '未识别的模块'));
-  head.append(label);
-  const output = el('div'), warning = el('div',error,'error');
-  box.append(head,output,warning);
-  if (error) return box;
-  const toggle = el('button','启用','primary');
-  head.append(toggle);
-  let active = false;
-  const report = text => { warning.textContent = text; };
-  const check = el('input');
-  check.type = 'checkbox';
-  const choice = el('label');
-  choice.append(check,el('span',title + ' (' + id + ')'));
-  find('share').append(choice);
-  const entry = {check,toggle,activate,refresh:null};
-  entries.set(id,entry);
-  toggle.onclick = () => activate();
-  async function activate() {
-    sealSetup();
-    toggle.disabled = true;
-    report('');
-    output.replaceChildren();
-    try {
-      if (active) {
-        entry.refresh = null;
-        host.detach(id);
-        active = false;
-      } else {
-        const plugin = await import(chrome.runtime.getURL('module/'+id+'/index.mjs'));
-        const read = host.attach(id,plugin);
-        const view = el('div',undefined,'view'), actions = el('div',undefined,'actions');
-        const update = () => {
-          view.replaceChildren();
-          if (plugin.render) plugin.render(view,read());
-          else view.textContent = JSON.stringify(read());
-        };
-        update();
-        for (const tool of plugin.tools) actions.append(controls(id,tool,update,report));
-        output.append(view,actions);
-        entry.refresh = update;
-        active = true;
-      }
-    } catch (e) {
-      host.detach(id);
-      active = false;
-      report(e.message);
-    } finally {
-      toggle.textContent = active ? '停用' : '启用';
-      toggle.className = active ? '' : 'primary';
-      toggle.disabled = !!session;
-    }
-    return active;
+function display(root,v) {
+  root.replaceChildren(el('p',v.title));
+  if(v.cells.length){
+    const grid=el('div',null,'slots');
+    grid.style.gridTemplateColumns='repeat('+v.columns+',minmax(0,1fr))';
+    for(const cell of v.cells)grid.append(el('span',cell.text,cell.tone+(cell.highlight?' smoke':'')));
+    root.append(grid);
   }
-  return box;
+  if(v.detail)root.append(el('p',v.detail));
 }
-find('list').onclick = () => rpc('tools/list');
-find('rescan').onclick = () => location.reload();
-const root = find('modules');
-try {
-  const items = await scanChrome();
-  root.replaceChildren(...items.map(card));
-  find('connect').disabled = !entries.size;
-  if (!items.length) root.textContent = 'module/ 目录为空。放入模块后重新扫描。';
-} catch (e) {
-  root.replaceChildren(el('p','读取 module/ 失败。请在扩展管理页重新加载，或从扩展选项页重试。' + e.message,'error'));
+const views=new Map();
+function renderModules(){
+  const items=new Map(found.map(x=>[x.id,x]));
+  for(const mod of state.modules)items.set(mod.id,mod);
+  for(const id of state.errors)items.set(id,{id,error:'文件缺失或版本已改变，请先停用，再重新审核。',stale:true});
+  views.clear();
+  find('modules').replaceChildren();
+  for(const mod of items.values()) {
+    const card=el('article'),head=el('div',null,'line'),title=el('div');
+    const active=!!mod.tools || mod.stale;
+    title.append(el('small',mod.id),el('h2',mod.title||'模块未加载'));
+    head.append(title);card.append(head);
+    if(mod.error)card.append(el('p',mod.error,'error'));
+    if(!mod.error || mod.stale) {
+      const btn=el('button',active?'停用':'启用',active?'':'primary');
+      action(btn,async()=>{
+        if(active && state.status==='ACTIVE' && state.session.profile.pins[mod.id] &&
+            !confirm('停用此模块将撤销当前会话，是否继续？'))return;
+        await change(active?'disable':'enable',{id:mod.id});
+      });
+      head.append(btn);
+    }
+    if(mod.tools) {
+      const view=el('div',null,'view'),actions=el('div',null,'actions'),message=el('p');
+      views.set(mod.id,view);
+      for(const tool of mod.tools)actions.append(controls(mod.id,tool,refresh,text=>{message.textContent=text;}));
+      card.append(view,actions,message);
+    }
+    find('modules').append(card);
+  }
 }
 
-const status = text => { find('status').textContent = text; };
-find('again').onclick = () => location.reload();
-find('stop').onclick = () => session?.stop('已断开');
-find('connect').onclick = () => {
-  if (sealed || session) return;
-  const selected = [...entries.values()].filter(entry => entry.check.checked);
-  if (!selected.length) return status('请选择至少一个可信模块');
-  const id = find('tunnelId').value.trim();
-  if (!validId(id) || !find('key').value.trim()) return status('请检查 Tunnel ID 和运行密钥');
-  const port = chrome.runtime.connect({name:'tunnel'});
-  const jobs = new Map();
-  const current = {stop};
-  session = current;
-  function stop(reason) {
-    if (session !== current) return;
-    session = null;
-    for (const job of jobs.values()) job.abort();
-    jobs.clear();
-    port.disconnect();
-    for (const entry of entries.values()) entry.toggle.disabled = false;
-    find('stop').hidden = true;
-    find('again').hidden = false;
-    status(reason);
-  }
-  for (const entry of entries.values()) entry.toggle.disabled = true;
-  find('stop').hidden = false;
-  status('准备连接…');
-  port.onDisconnect.addListener(() => stop('后台连接已关闭'));
-  port.onMessage.addListener(async msg => {
-    if (session !== current) return;
-    if (msg.type === 'error') return stop(msg.text);
-    if (msg.type === 'status') return status(msg.text);
-    if (msg.type === 'cancel') return jobs.get(msg.seq)?.abort();
-    if (msg.type === 'ready') {
-      for (const entry of selected) {
-        if (!await entry.activate()) return stop('模块加载失败，未连接');
-        if (session !== current) return;
-      }
-      port.postMessage({type:'start'});
+function selectProfile(){
+  const profile=state.profiles.find(p=>p.id===find('profiles').value);
+  find('project').value=profile?.project??'本机';
+  find('name').value=profile?.name??'默认';
+  find('grants').replaceChildren();find('allow').replaceChildren();
+  for(const mod of state.modules) {
+    find('grants').append(el('small',mod.title));
+    for(const tool of mod.tools) {
+      const cap=mod.id+'__'+tool.name;
+      check(find('grants'),cap,tool.label+' · '+cap,!!profile?.grants.includes(cap));
     }
-    if (msg.type !== 'rpc') return;
-    const job = new AbortController();
-    jobs.set(msg.seq,job);
-    try {
-      const request = msg.request;
-      const response = await host.handle(request,{signal:job.signal,expires:msg.expires});
-      if (session !== current || job.signal.aborted) return;
-      port.postMessage({type:'reply',seq:msg.seq,response});
-      // Do not store remote JSON-RPC arguments, results or metadata in the inspector.
-      const method = ['tools/list','tools/call','initialize','ping'].includes(request.method)
-        ? request.method : 'MCP';
-      const name = request.params?.name;
-      const action = method === 'tools/call' && typeof name === 'string' && /^[a-z0-9_-]{1,92}$/.test(name)
-        ? name : method;
-      find('summary').textContent = '远端 · ' + action +
-        (response?.error || response?.result?.isError ? ' · 失败' : ' · 已处理');
-      find('output').textContent = '远端请求仅显示方法和处理状态。';
-      if (method === 'tools/call') {
-        for (const entry of selected) {
-          try { entry.refresh?.(); } catch { status('模块视图刷新失败'); }
-        }
-      }
-    } catch {
-      stop('远端请求处理失败，已断开');
-    } finally {
-      jobs.delete(msg.seq);
-    }
-  });
-  try {
-    port.postMessage({type:'prepare',id,key:find('key').value.trim()});
-  } catch {
-    stop('无法连接扩展后台');
-  } finally {
-    sealSetup();
   }
+  if(!state.modules.length)find('grants').append(el('p','请先到「模块」启用至少一个模块。'));
+  for(const cap of profile?.grants??[])check(find('allow'),cap,cap,true);
+  find('profileEditor').open=!profile;
+}
+find('profiles').onchange=selectProfile;
+
+function paint(next) {
+  state=next;
+  const {session:s,credential:c}=state;
+  find('status').textContent=state.progress;
+  find('session').textContent=s ?
+    s.profile.project+' / '+s.profile.name+' @'+s.profile.revision+' · '+state.status+
+    '\n到期 '+date(s.expires)+(s.auto?' · 自动恢复':'')+
+    (s.deny.length?'\n本次禁用 '+s.deny.join('、'):'')+
+    (s.lastUsed?'\n上次使用 '+date(s.lastUsed):'') : '本地模式 · 尚未签发会话';
+  find('revoke').hidden=state.status!=='ACTIVE';
+  find('login').hidden=state.unlocked;
+  find('lock').hidden=!state.unlocked;
+  find('unlock').textContent=state.admin?'解锁':'设置';
+  find('adminHint').textContent=state.unlocked?'已解锁，截止 '+date(state.until):
+    state.admin?'解锁后可管理凭据、修改授权和签发会话。':'首次使用请设置本机管理口令。它只用于授权管理，不参与密钥加密。';
+  find('forget').hidden=!c;
+  find('meta').textContent=c?(c.persist?'已加密保存':'仅后台内存')+' · '+c.id.slice(-8)+' · '+date(c.expires)+' 失效':'尚未配置运行密钥';
+  if(c && !find('id').value)find('id').value=c.id;
+  find('auto').disabled=!c?.persist;
+  if(!c?.persist)find('auto').checked=false;
+  const sig=JSON.stringify([state.modules.map(m=>[m.id,m.tools]),state.profiles.map(p=>p.id),state.errors]);
+  if(signature!==sig) {
+    const selected=find('profiles').value;
+    signature=sig;
+    renderModules();
+    find('profiles').replaceChildren(...state.profiles.map(p=>new Option(p.project+' / '+p.name+' @'+p.revision,p.id)),new Option('新建配置',''));
+    if(selected&&state.profiles.some(p=>p.id===selected))find('profiles').value=selected;
+    selectProfile();
+  }
+  for(const mod of state.modules)display(views.get(mod.id),mod.display);
+  find('audit').replaceChildren(...state.audit.map(a=>{
+    const item=el('div');
+    item.append(el('b',a.capability+' · '+a.result),el('p',date(a.at)+' · '+a.ms+' ms'),
+      el('small',a.project+' / '+a.session.slice(0,8)+' · '+a.decision));
+    return item;
+  }));
+}
+for(const tab of document.querySelectorAll('[data-tab]')) tab.onclick=()=>{
+  for(const node of document.querySelectorAll('main'))node.hidden=node.id!==tab.dataset.tab;
+  for(const node of document.querySelectorAll('[data-tab]'))node.setAttribute('aria-pressed',String(node===tab));
+  notice('');
 };
+action('unlock',async()=>{
+  const password=find('admin').value;
+  find('admin').value='';
+  await change('unlock',{password});
+  if(!state.credential)find('editor').open=true;
+});
+action('lock',async()=>{
+  find('key').value='';
+  await change('lock');
+});
+action('saveKey',async()=>{
+  if(state.credential && !confirm('替换凭据会移除旧密钥并撤销现有会话，继续？'))return;
+  const key=find('key').value.trim();
+  find('key').value='';
+  await change('credential',{id:find('id').value.trim(),key,persist:find('persist').checked,
+    expires:new Date(find('expiry').value).getTime()},'已保存，请核对授权并签发会话');
+  find('editor').open=false;
+});
+action('forget',async()=>{
+  if(!confirm('撤销当前会话并删除本机凭据？'))return;
+  await change('forget');
+  find('key').value='';find('id').value='';
+});
+action('saveProfile',async()=>{
+  await change('profile',{project:find('project').value,name:find('name').value,allow:checked('grants')},'新版本已保存，当前会话权限不变');
+  find('profiles').value=state.profiles[0].id;
+  selectProfile();
+});
+action('issue',async()=>{
+  if(state.status==='ACTIVE' && !confirm('签发新会话将替换当前会话。继续？'))return;
+  await change('issue',{profileId:find('profiles').value,minutes:Number(find('minutes').value),
+    auto:find('auto').checked,deny:checked('allow',false)});
+});
+action('revoke',()=>change('revoke'));
+action('scan',()=>location.reload());
+action('pin',async()=>{
+  if(!await chrome.permissions.request({origins:['https://chatgpt.com/*']})) throw Error('未授权网页显示');
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  await send('pin',{tabId:tab.id,position:find('position').value});
+  notice('已投放。可收起侧栏，拖动网页卡片标题移动。');
+});
+action('unpin',async()=>{await send('unpin');notice('已收回网页显示');});
+setInterval(()=>{if(state?.unlocked && state.until<=Date.now())void refresh();},3000);
+try {found=await scanChrome();}catch {notice('目录扫描失败，请从扩展选项页重试。',true);}
+await refresh();
