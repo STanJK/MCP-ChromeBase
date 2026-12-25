@@ -1,0 +1,32 @@
+:root {color-scheme:light; font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#1b3330;background:#f4f5ef}
+* {box-sizing:border-box}
+body {max-width:550px;margin:auto;padding:22px 16px}
+header,.line {display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1,h2,p {margin:0}
+h1 {font-size:26px;letter-spacing:.02em}
+h2 {font-size:16px;overflow-wrap:anywhere}
+small,footer {font:600 11px/1.6 ui-monospace,monospace;letter-spacing:.11em;color:#50756a}
+.hint,p,summary {font-size:12px;color:#52645f;margin:8px 0}
+.hint {margin:10px 0 18px}
+article,.log {border:1px solid #d5dfd9;border-radius:13px;margin:0 0 12px;padding:15px;box-shadow:0 2px 3px #324a3a06;background:#fff}
+button,select {min-height:34px;padding:6px 11px;border-radius:8px;border:1px solid #cad6cf;font:inherit;font-weight:550;background:#fff;color:#294f44;cursor:pointer;white-space:nowrap}
+button:hover,select:hover {background:#ecf5f1}
+button.primary {background:#165d50;border-color:#165d50;color:#fff}
+button.primary:hover {background:#10483d}
+button:disabled {opacity:.5;cursor:wait}
+.view {margin:14px 0;color:#f4f7f2;background:#162e2c;border-radius:9px;padding:10px}
+.view p {color:#d0e5de;margin:0 0 8px}
+.view p:last-child {margin:9px 0 0}
+.slots {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.slots span {display:grid;place-items:center;border:1px solid currentColor;border-radius:5px;min-height:34px;font:600 clamp(10px,3vw,13px) ui-monospace,monospace}
+.b {color:#93c8ef;background:#264255}
+.r {color:#ffb39f;background:#503638}
+.slots .smoke {color:#202f2a;background:repeating-linear-gradient(125deg,#f8eeca 0 4px,#dfd4ac 4px 8px);border-color:#f8eeca}
+.actions,.form {display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.actions button,.actions select,.log button {font-size:13px;padding:5px 9px}
+textarea {width:100%;min-height:56px}
+.form:has(textarea) {width:100%}
+summary {cursor:pointer}
+pre {background:#eff4f1;color:#273c34;border-radius:7px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 monospace;max-height:40vh;overflow-y:auto}
+.error {color:#a13522;overflow-wrap:anywhere}
+footer {margin-top:20px}

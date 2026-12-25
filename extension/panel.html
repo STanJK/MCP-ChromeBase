@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>MCP 模块台</title>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.mjs"></script>
+</head>
+<body>
+  <header>
+    <div><small>MCP / LOCAL</small><h1>模块台</h1></div>
+    <button id="rescan" title="重读目录并停用当前模块">重新扫描</button>
+  </header>
+  <p class="hint">仅在本地运行。模块与扩展共享权限，只启用可信代码。</p>
+  <main id="modules">正在读取 module/ …</main>
+  <section class="log">
+    <div class="line"><h2>调用记录</h2><button id="list">列出工具</button></div>
+    <p id="summary" role="status">还没有调用</p>
+    <details><summary>查看最近一次 JSON-RPC</summary><pre id="output"></pre></details>
+  </section>
+  <footer>0.1.0　/　未连接 Tunnel</footer>
+</body>
+</html>

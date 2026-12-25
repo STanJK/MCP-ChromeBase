@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "122",
+  "name": "MCP 模块台 · 本地实验",
+  "description": "扫描扩展内的 module/，在侧栏启用可信模块并测试 MCP 工具。离线原型。",
+  "version": "0.1.0",
+  "permissions": ["sidePanel"],
+  "side_panel": {"default_path": "panel.html"},
+  "action": {"default_title": "打开 MCP 模块台"},
+  "background": {"service_worker": "worker.js"},
+  "options_ui": {"page": "panel.html", "open_in_tab": true},
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self'; base-uri 'none'; frame-src 'none'"
+  }
+}
