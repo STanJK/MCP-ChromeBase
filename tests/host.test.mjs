@@ -50,12 +50,12 @@ test('drop a new folder into an already scanned package, register it and call it
   }
   const res = await rpc('tools/list');
   assert.equal(res.id,0);
-  assert.deepEqual(res.result.tools.map(x=>x.name),['armor__smoke','armor__advance','armor__state','counter__add']);
+  assert.deepEqual(res.result.tools.map(x=>x.name),['armor__unit_action','armor__turn','armor__fire_support','armor__state','counter__add']);
   assert.equal(JSON.parse((await call('counter__add')).result.content[0].text).count,1);
   assert.equal(JSON.parse((await call('armor__state')).result.content[0].text).turn,1);
   host.detach('counter');
   assert.equal((await call('counter__add')).error.code,-32602);
-  assert.equal((await rpc('tools/list')).result.tools.length,3);
+  assert.equal((await rpc('tools/list')).result.tools.length,4);
 });
 test('full directory reader, including batches beyond one hundred',async()=>{
   const entries = Array.from({length:201},(_,i)=>({name:'x'+i,isDirectory:true}));
@@ -73,28 +73,27 @@ test('invalid folder, missing manifest and id mismatch do not break valid module
   assert.deepEqual(found.filter(x=>!x.error).map(x=>x.id),['okay']);
   assert.ok(!paths.some(x=>x.includes('..')));
 });
-test('smoke on r02 survives the next turn and expires at its end, including after reloading',async()=>{
-  const {host,call,storage} = setup();
-  const read = host.attach('armor',armor);
-  await call('armor__smoke',{unit:'r02'});
-  assert.deepEqual(read(),{turn:1,smoke:{r02:2}});
-  await call('armor__advance');
-  assert.deepEqual(read(),{turn:2,smoke:{r02:2}});
-  const fresh = createHost(storage);
-  const next = fresh.attach('armor',armor);
+test('queued smoke resolves, survives through enemy turn and expires on the next own turn, including reload',async()=>{
+  const {host,call,storage}=setup();
+  const read=host.attach('armor',armor);
+  const r02=()=>read().units.find(u=>u.id==='R02');
+  const queued=await call('armor__unit_action',{actions:[{unit:'R02',action:'smoke'}]});
+  assert.equal(JSON.parse(queued.result.content[0].text),'Success');
+  assert.equal(r02().smokeUntil,0);
+  await call('armor__turn',{action:'Next'});
+  assert.equal(read().phase,2);assert.equal(r02().smokeUntil,3);
+  const fresh=createHost(storage),next=fresh.attach('armor',armor);
   assert.deepEqual(next(),read());
-  await fresh.handle({jsonrpc:'2.0',method:'tools/call',params:{name:'armor__advance'},id:1});
-  assert.deepEqual(next(),{turn:3,smoke:{}});
+  await fresh.handle({jsonrpc:'2.0',method:'tools/call',params:{name:'armor__turn',arguments:{action:'Next'}},id:1});
+  assert.equal(next().phase,3);assert.equal(next().units.find(u=>u.id==='R02').smokeUntil,0);
 });
 test('bad arguments, duplicate operations and notification-shaped calls do not mutate the board',async()=>{
-  const {host,call} = setup();
-  const read = host.attach('armor',armor);
-  for (const bad of [{},{unit:'r07'},{unit:'r02',other:42}])
-    assert.equal((await call('armor__smoke',bad)).result.isError,true);
-  assert.equal(await host.handle({jsonrpc:'2.0',method:'tools/call',params:{name:'armor__advance'}}),null);
+  const {host,call}=setup();const read=host.attach('armor',armor);
+  for(const bad of [{},{actions:[{unit:'R07',action:'smoke'}]},{actions:[{unit:'R02',action:'smoke'},{unit:'R02',action:'smoke'}]}]){
+    const r=await call('armor__unit_action',bad);assert.equal(JSON.parse(r.result.content[0].text).status,'Error');
+  }
+  assert.equal(await host.handle({jsonrpc:'2.0',method:'tools/call',params:{name:'armor__turn',arguments:{action:'Next'}}}),null);
   assert.deepEqual(read(),armor.initial);
-  await call('armor__smoke',{unit:'r02'});
-  assert.equal((await call('armor__smoke',{unit:'r02'})).result.isError,true);
 });
 test('reject duplicate registrations, unknown methods, invalid tool names and malformed requests',async()=>{
   const {host,call,rpc} = setup();

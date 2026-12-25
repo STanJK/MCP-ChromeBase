@@ -1,29 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initial,view} from '../extension/module/armor/index.mjs';
+import {initial,newGame,view} from '../extension/module/armor/index.mjs';
 import {safeView} from '../extension/runner.mjs';
 
-test('initial armor view shows a complete mid-game presentation fixture without mutating state',()=>{
-  const s=structuredClone(initial);
-  const v=safeView(view(s));
-  assert.equal(v.kind,'armor-board');
-  assert.match(v.title,/DEMO/);
+function scene(){
+  const s=newGame();
+  Object.assign(s.units.find(u=>u.id==='R01'),{hp:2,stars:2,medal:true,statuses:['stun','fire','mobility'],smokeReady:false});
+  Object.assign(s.units.find(u=>u.id==='R05'),{slot:'R-REPAIR',hp:2,stars:2,medal:true,statuses:['stun','fire','mobility'],smokeUntil:3});
+  Object.assign(s.units.find(u=>u.id==='B01'),{hp:0,dead:true,tow:true});
+  Object.assign(s.units.find(u=>u.id==='B02'),{hp:3,smokeUntil:2});
+  return s;
+}
+test('initial armor view starts a full match; legacy smoke-only Demo migrates without mutation',()=>{
+  const s=structuredClone(initial),v=safeView(view(s));
+  assert.equal(v.kind,'armor-board');assert.match(v.title,/第 1 回合 · 红方/);
   assert.deepEqual(s,initial);
   for(const side of [v.board.r,v.board.b]){
-    assert.equal(side.front.length,6);
-    assert.equal(side.rear.length,2);
-    assert.equal(side.rear[0].kind,'arv');
+    assert.equal(side.front.length,6);assert.equal(side.rear.length,2);assert.equal(side.rear[0].kind,'arv');
+    assert.equal(side.support,1);assert.ok(side.front.every(u=>u.hp===4&&u.smoke==='ready'));
+    assert.equal(side.rear[1],null);
   }
-  assert.deepEqual(v.board.r.front[0].statuses,['stun','fire','mobility']);
-  assert.equal(v.board.r.front[0].medal,true);
-  assert.equal(v.board.r.front[4],null);
-  assert.equal(v.board.r.rear[1].id,'R05');
-  assert.equal(v.board.r.rear[1].smoke,'active');
-  assert.deepEqual(v.board.r.rear[1].statuses,['stun','fire','mobility']);
-  assert.equal(v.board.r.rear[1].medal,true);
-  assert.equal(v.board.b.front[1].smoke,'active');
-  assert.equal(safeView(view({turn:1,smoke:{r02:2}})).board.r.front[1].smoke,'active');
-  assert.equal(safeView(view({turn:3,smoke:{}})).board.b.front[1].smoke,'spent');
+  assert.deepEqual(safeView(view({turn:9,smoke:{r02:10}})),v);
 });
 
 test('board sanitization bounds the shape and rejects untrusted fields and invalid IDs',()=>{
@@ -53,8 +50,9 @@ test('renderer draws both sides facing inward and keeps smoke below status overl
   globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};
   try{
     await import('../extension/board-view.js');
-    const root=globalThis.ChromeBaseArmorView.render(safeView(view(initial)).board);
-    const [redRear,redFront,divider,blueFront,blueRear]=root.children;
+    const root=globalThis.ChromeBaseArmorView.render(safeView(view(scene())).board);
+    const [support,redRear,redFront,divider,blueFront,blueRear]=root.children;
+    assert.equal(support.className,'cb-support');
     assert.deepEqual([redRear,redFront,blueFront,blueRear].map(row=>row.children.length),[2,6,6,2]);
     assert.ok(redFront.children[0].children[0].attrs.transform.includes('rotate(-90)'));
     assert.ok(blueFront.children[1].children[0].attrs.transform.includes('rotate(90)'));
@@ -90,6 +88,10 @@ test('renderer draws both sides facing inward and keeps smoke below status overl
     assert.ok(repair.children.some(n=>n.attrs['data-placeholder']==='repair'));
     assert.ok(divider.style.cssText.includes('(100% - 20px) / 3 - 10px'));
     assert.ok(divider.children[0].style.cssText.includes('height:1px'));
+    const wreck=blueFront.children[0],cross=wreck.children.find(n=>n.attrs['data-destroyed']);
+    const n=cross.attrs.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    assert.ok(Math.abs((n[2]-n[0])-(n[3]-n[1]))<1e-6);
+    assert.ok(wreck.children.some(n=>n.attrs['data-tow']));
   }finally{
     delete globalThis.document;
     delete globalThis.ChromeBaseArmorView;

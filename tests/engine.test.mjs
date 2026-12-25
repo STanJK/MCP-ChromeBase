@@ -33,7 +33,7 @@ async function fixture(){
   const opts={time:1000,connections:[],operator:{until:Infinity}};
   const localFetch=globalThis.fetch;
   globalThis.chrome={runtime:{getURL:path=>new URL('../extension/'+path,import.meta.url)}};
-  globalThis.fetch=async url=>new Response(await readFile(url));
+  globalThis.fetch=async url=>new Response(await readFile(String(url).endsWith('/module/armor/index.mjs')?new URL('./fixtures/armor-legacy.mjs',import.meta.url):url));
   const pkg=await loadPackage('armor',null,demo);
   globalThis.fetch=localFetch;
   delete globalThis.chrome;

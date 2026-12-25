@@ -14,7 +14,7 @@ const command = (n,method='ping',params={}) => ({
   jsonrpc:{jsonrpc:'2.0',id:n,method,params}
 });
 const poll = (...commands) => Response.json({commands},{headers:{[shard]:'poll-hint'}});
-const advance = () => command(0,'tools/call',{name:'armor__advance'});
+const advance = () => command(0,'tools/call',{name:'armor__turn',arguments:{action:'Next'}});
 function client(steps, options={}) {
   const controller = new AbortController(), traffic=[], reports=[], waits=[];
   let state = null;
@@ -72,7 +72,7 @@ test('poll and command routing tokens are distinct, and only the original RPC re
   const data=JSON.parse(p.body);
   assert.equal(data.request_id,'req-0');
   assert.equal(data.resp_json.id,0);
-  assert.equal(data.resp_json.result.tools.length,3);
+  assert.equal(data.resp_json.result.tools.length,4);
   assert.equal(data.resp_headers['Content-Type'][0],'application/json');
   assert.doesNotMatch(p.body+JSON.stringify(c.reports),/redact-me|original-0|test-only-placeholder/);
 });
@@ -92,14 +92,14 @@ test('one poll may return a batch, including notifications, session end and unkn
   ]);
   assert.equal(posted[2].resp_json.id,'abc');
   assert.equal(posted[2].resp_json.error.code,-32601);
-  assert.equal(c.read().turn,1);
+  assert.equal(c.read().phase,1);
 });
 
 test('POST retry reuses the result, 404 and duplicate IDs never advance the game twice',async()=>{
   const c=client([poll(advance()),()=>{throw Error('lost connection');},response(503),response(404),
     poll(advance()),response(204)]);
   await c.drain();
-  assert.equal(c.read().turn,2);
+  assert.equal(c.read().phase,2);
   const posts=c.traffic.filter(r=>r.method==='POST');
   assert.equal(posts.length,3);
   assert.equal(new Set(posts.map(p=>p.body)).size,1);
@@ -120,10 +120,10 @@ test('429 and transient 5xx back off, 401/403 stop polling without logging the b
 test('a malformed shard fails before execution, POST 400 stops without replay',async()=>{
   const bad=client([poll({...advance(),shard_token:'a,b'})]);
   await assert.rejects(bad.run(),/路由/);
-  assert.equal(bad.read().turn,1);
+  assert.equal(bad.read().phase,1);
   const c=client([poll(advance()),response(400)]);
   await assert.rejects(c.run(),/400/);
-  assert.equal(c.read().turn,2);
+  assert.equal(c.read().phase,2);
   assert.equal(c.traffic.length,2);
 });
 

@@ -148,10 +148,12 @@ export function safeView(display) {
           stars:arv?0:bounded(u.stars,2,.5),
           statuses:['stun','fire','mobility'].filter(k=>Array.isArray(u.statuses)&&u.statuses.includes(k)),
           smoke:arv?'spent':['ready','active','spent'].includes(u.smoke)?u.smoke:'spent',
-          medal:!arv&&u.medal===true,dead};
+          medal:!arv&&u.medal===true,dead,...(u.tow===true?{tow:true}:{})};
       };
       board[team]={front:Array.from({length:6},(_,i)=>slot(source?.front?.[i])),
-        rear:Array.from({length:2},(_,i)=>slot(source?.rear?.[i]))};
+        rear:Array.from({length:2},(_,i)=>slot(source?.rear?.[i])),
+        ...(source?.repairLost===true?{repairLost:true}:{}),
+        ...(Number.isInteger(source?.support)&&source.support>=0&&source.support<=1?{support:source.support}:{})};
     }
     Object.assign(view,{kind:'armor-board',board});
   }

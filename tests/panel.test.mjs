@@ -90,7 +90,8 @@ async function setup() {
     {id:1,method:'initialize',params:{protocolVersion:'2025-06-18'}},
     {method:'notifications/initialized'},
     {id:2,method:'tools/list'},
-    {id:'x',method:'tools/call',params:{name:'armor__smoke',arguments:{unit:'r02'}}}
+    {id:'x',method:'tools/call',params:{name:'armor__unit_action',arguments:{actions:[{unit:'R02',action:'smoke'}]}}},
+    {id:'y',method:'tools/call',params:{name:'armor__turn',arguments:{action:'Next'}}}
   ];
   let index=0,complete,disconnected=false;
   const done=new Promise(resolve=>{complete=resolve;});
@@ -129,12 +130,12 @@ async function setup() {
 test('panel with simulated browser: enable, default R02, advance twice and disable',async()=>{
   const {click,smoked,get}=await setup();
   await click('启用');
-  assert.equal(get('grants').querySelectorAll('input').length,3);
-  await click('拉烟');
+  assert.equal(get('grants').querySelectorAll('input').length,4);
+  await click('UnitAction');
+  assert.deepEqual(smoked(),[]);
+  await click('Turn');
   assert.deepEqual(smoked(),['R02']);
-  await click('下一回合');
-  assert.deepEqual(smoked(),['R02']);
-  await click('下一回合');
+  await click('Turn');
   assert.deepEqual(smoked(),[]);
   await click('停用');
   assert.equal(get('grants').querySelectorAll('input').length,0);
@@ -157,12 +158,13 @@ test('panel → engine → simulated poll → armor → result → revoke',{time
   assert.ok(!get('notice').className.includes('error'),get('notice').textContent);
   await done;
   await get('lock').onclick();
-  assert.equal(posted.length,4);
+  assert.equal(posted.length,5);
   assert.equal(posted[0].resp_json.result.protocolVersion,'2025-06-18');
   assert.equal(posted[1].resp_type,'notify_ack');
-  assert.equal(posted[2].resp_json.result.tools.length,3);
+  assert.equal(posted[2].resp_json.result.tools.length,4);
   assert.equal(posted[3].resp_json.id,'x');
-  assert.deepEqual(JSON.parse(posted[3].resp_json.result.content[0].text).smoke,{r02:2});
+  assert.equal(JSON.parse(posted[3].resp_json.result.content[0].text),'Success');
+  assert.ok(JSON.parse(posted[4].resp_json.result.content[0].text).events.some(e=>e.type==='smoke'&&e.unit==='R02'));
   assert.deepEqual(smoked(),['R02']);
   assert.doesNotMatch(JSON.stringify([messages,posted]),/fake-runtime-value|private-token|not-for-module|operator-password/);
   await get('revoke').onclick();

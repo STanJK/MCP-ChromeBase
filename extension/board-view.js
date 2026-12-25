@@ -212,6 +212,29 @@
       rankStar(svg,rear?width-58:center,rear?center:height-50,rank);
     }
   }
+  function towMark(svg,width,height){
+    const g=add(svg,'g',{transform:`translate(${width*.5},${height*.77}) scale(3.6)`,'data-tow':'true',
+      fill:'none',stroke:'#c5e7ff','stroke-width':3.4,'stroke-linejoin':'round'});
+    add(g,'title',{},'拖曳中');
+    add(g,'rect',{x:-17,y:-5,width:20,height:10,rx:5,transform:'rotate(-35 -7 0)'});
+    add(g,'rect',{x:-3,y:-5,width:20,height:10,rx:5,transform:'rotate(-35 7 0)'});
+  }
+  function supportBar(board){
+    const bar=document.createElement('div');
+    bar.className='cb-support';
+    bar.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:4px;font:600 12px system-ui,sans-serif';
+    for(const t of ['r','b']){
+      if(!Number.isInteger(board[t].support))continue;
+      const label=document.createElement('div');
+      label.style.cssText='display:flex;gap:4px;align-items:center;color:'+(t==='r'?'#ff7777':'#75aaff');
+      const icon=node('svg',{viewBox:'0 0 24 24',width:18,height:18,role:'img','aria-label':'CLU'});
+      add(icon,'path',{d:'M12 2 L14 9 L22 14 L22 17 L14 15 L14 20 L17 22 L17 23 L12 22 L7 23 L7 22 L10 20 L10 15 L2 17 L2 14 L10 9 Z',fill:'currentColor',opacity:board[t].support?1:.35});
+      // Use a div rather than the generic legacy cell's span styles.
+      const word=document.createElement('div');word.textContent=(t==='r'?'红方':'蓝方')+' CLU '+board[t].support+'/1';label.append(icon,word);
+      bar.append(label);
+    }
+    return bar;
+  }
   function tile(unit,team,rear=false,index=0) {
     const width=rear?512:256,height=rear?256:512;
     const svg=node('svg',{viewBox:`0 0 ${width} ${height}`,role:'img',class:'cb-unit','data-unit':unit?.id||'empty','data-orientation':rear?'horizontal':'vertical'});
@@ -247,13 +270,16 @@
     // HUD coordinates rotate with the slot; glyphs themselves remain upright.
     add(svg,'text',{x:rear?14:244,y:52,'text-anchor':rear?'start':'end','font-size':50,'font-weight':800,fill:col,'data-label':'true'},unit.id);
     if(unit.dead){
-      add(svg,'path',{d:`M${width*.16} ${height*.16} L${width*.84} ${height*.84} M${width*.84} ${height*.16} L${width*.16} ${height*.84}`,stroke:'#e25353','stroke-width':20,'stroke-linecap':'round'});
+      const half=Math.min(width,height)*.34,cx=width/2,cy=height/2;
+      add(svg,'path',{d:`M${cx-half} ${cy-half} L${cx+half} ${cy+half} M${cx+half} ${cy-half} L${cx-half} ${cy+half}`,stroke:'#e25353','stroke-width':20,'stroke-linecap':'round','data-destroyed':'true'});
+      if(unit.tow)towMark(svg,width,height);
       return svg;
     }
     if(unit.medal)medal(svg,rear);
     if(unit.kind!=='arv'&&unit.smoke!=='spent')add(svg,'circle',{cx:rear?144:126,cy:36,r:14.4,fill:unit.smoke==='active'?'#fff':'#bfc3c6','data-smoke-dot':'true'});
     drawStatuses(svg,unit,rear);
     bars(svg,unit,rear,width,height);
+    if(unit.tow)towMark(svg,width,height);
     return svg;
   }
   function render(board){
@@ -271,7 +297,9 @@
       });
       root.append(line);
     }
-    row(board.r.rear,'r',true);row(board.r.front,'r',false);
+    if(Number.isInteger(board.r.support)||Number.isInteger(board.b.support))root.append(supportBar(board));
+    if(!board.r.repairLost)row(board.r.rear,'r',true);
+    row(board.r.front,'r',false);
     const divider=document.createElement('div');
     divider.className='cb-armor-gap';
     // Six equal columns have five 4px gaps. One long tile is twice a column.
@@ -280,7 +308,7 @@
     const center=document.createElement('div');
     center.style.cssText='position:absolute;left:0;right:0;top:50%;height:1px;background:currentColor;opacity:.4';
     divider.append(center);root.append(divider);
-    row(board.b.front,'b',false);row(board.b.rear,'b',true);
+    row(board.b.front,'b',false);if(!board.b.repairLost)row(board.b.rear,'b',true);
     return root;
   }
   globalThis.ChromeBaseArmorView=Object.freeze({render});

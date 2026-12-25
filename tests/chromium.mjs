@@ -22,14 +22,14 @@ globalThis.fetch=async (url,opts)=>{
   if(opts.method==='POST'){
     const payload=JSON.parse(opts.body);
     if(!payload.resp_json?.result?.content?.length) return new Response(null,{status:400});
-    globalThis.fixtureResult=JSON.parse(payload.resp_json.result.content[0].text).turn;
+    globalThis.fixtureResult=JSON.parse(payload.resp_json.result.content[0].text).next.phase;
     return Response.json({status:'ok'});
   }
   await new Promise(resolve=>setTimeout(resolve,400));
   if(sent)return new Response(null,{status:204});
   sent=true;
   return Response.json({commands:[{command_type:'jsonrpc',request_id:'request',shard_token:'route',channel:'main',
-    jsonrpc:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'armor__advance'}}}]});
+    jsonrpc:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'armor__turn',arguments:{action:'Next'}}}}]});
 };
 `;
 const worker=join(root,'worker.js');
@@ -63,11 +63,12 @@ try{
   const click=selector=>page.locator(selector).click();
   await page.getByRole('button',{name:'启用',exact:true}).click();
   await page.getByText('第 1 回合',{exact:false}).first().waitFor();
-  await page.getByRole('button',{name:'拉烟',exact:true}).click();
+  await page.getByRole('button',{name:'UnitAction',exact:true}).click();
+  await page.getByRole('button',{name:'Turn',exact:true}).click();
   await page.locator('.cb-unit[data-unit="R02"][data-smoke="active"]').waitFor();
   assert.equal(await page.locator('.cb-armor-front .cb-unit').count(),12);
   assert.equal(await page.locator('.cb-armor-rear .cb-unit').count(),4);
-  assert.equal(await page.locator('.cb-unit[data-unit="R01"] [data-status]').count(),3);
+  assert.equal(await page.locator('.cb-support').count(),1);
   for (const scheme of ['dark','light']) {
     await page.emulateMedia({colorScheme:scheme});
     const preview=await page.locator('.view').evaluate(el=>{
@@ -134,7 +135,7 @@ try{
   await page.check('#persist');
   await click('#saveKey');
   await page.getByText(/已加密保存/).waitFor();
-  await page.check('#grants input[value="armor__advance"]');
+  await page.check('#grants input[value="armor__turn"]');
   await click('#saveProfile');
   await page.locator('#allow input').waitFor();
   await click('#developer summary');
@@ -152,7 +153,7 @@ try{
   await click('#issue');
   await page.locator('#revoke').waitFor({state:'visible'});
   await page.close();
-  assert.equal(await waitForAdvance(instance.sw),2);
+  assert.equal(await waitForAdvance(instance.sw),3);
   console.log('Tool executed with panel closed');
   await context.close();
   const entry=join(root,'module','armor','index.mjs');
@@ -160,19 +161,19 @@ try{
   const edited=label=>original.replace('export function view(', 'function baseView(')+
     '\nexport function view(s){const v=baseView(s);v.title+=" '+label+'";return v;}\n';
   await writeFile(entry,edited('Restarted'));
-  instance=await launch(3);
+  instance=await launch(4);
   console.log('Tool executed after browser restart before opening any panel');
   await instance.page.locator('#devStatus').waitFor();
-  await instance.page.getByText(/第 3 回合.*Restarted/).first().waitFor();
+  await instance.page.getByText(/第 2 回合.*蓝方.*Restarted/).first().waitFor();
   assert.equal(await instance.page.locator('.cb-unit[data-unit="R02"][data-smoke="active"]').count(),0);
   const reload=instance.page.getByRole('button',{name:'重载',exact:true});
   await writeFile(entry,edited('HotReloaded'));
   await reload.click();
-  await instance.page.getByText(/第 3 回合.*HotReloaded/).first().waitFor();
+  await instance.page.getByText(/第 2 回合.*蓝方.*HotReloaded/).first().waitFor();
   await writeFile(entry,original+'\nthrow new Error("broken fixture");\n');
   await reload.click();
   await instance.page.getByText(/重载失败，已保留/).waitFor();
-  assert.ok(await instance.page.getByText(/第 3 回合.*HotReloaded/).first().isVisible());
+  assert.ok(await instance.page.getByText(/第 2 回合.*蓝方.*HotReloaded/).first().isVisible());
   await writeFile(entry,original);
   await reload.click();
   await instance.page.getByText(/armor 已重载/).waitFor();
