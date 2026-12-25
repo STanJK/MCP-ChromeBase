@@ -31,6 +31,12 @@ globalThis.fetch=async (url,opts)=>{
     jsonrpc:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'armor__advance'}}}]});
 };
 `;
+// Only expose diagnostics for the disposable sample, never in a user installation.
+const sandbox=join(root,'sandbox.js'),runner=join(root,'runner.mjs');
+await writeFile(sandbox,(await readFile(sandbox,'utf8')).replace("error:'module'","error:'module',detail:[e.message,e.lineno,e.colno]"));
+await writeFile(runner,(await readFile(runner,'utf8')).replace("new UserError('沙箱无法加载本地 Worker')",
+  "new UserError('Worker error '+JSON.stringify(result.detail))")
+  .replace("catch { postMessage({error:'execution'}); }","catch(e) { postMessage({error:'module',detail:[data.action,e.message]}); }"));
 const worker=join(root,'worker.js');
 await writeFile(worker,mock+'\n'+await readFile(worker,'utf8'));
 const launch=async()=>{

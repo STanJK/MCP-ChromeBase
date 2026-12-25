@@ -78,6 +78,7 @@ export async function run(source,input,signal,action='run') {
       if (action==='legacy') return resolve(msg.raw);
       try {
         const result=JSON.parse(msg.body);
+        if (result?.error==='module') return reject(new UserError('沙箱无法加载本地 Worker'));
         if (!result || result.error) throw Error();
         resolve(result);
       } catch { reject(new UserError('模块执行失败，请检查参数和模块版本')); }
