@@ -138,34 +138,89 @@
   const colors={stun:'#f0a13b',mobility:'#a986ee',fire:'#ef646a'};
   const labels={stun:'震慑',mobility:'动力损坏',fire:'火力损坏'};
   const star='M0 -10 L3 -3 L10 -3 L4.6 2 L6.4 10 L0 5.6 L-6.4 10 L-4.6 2 L-10 -3 L-3 -3Z';
-  function medal(svg) {
-    const g=add(svg,'g',{transform:'translate(27,30) scale(1.4)','data-medal':'true'});
+  function medal(svg,rear) {
+    const g=add(svg,'g',{transform:rear?'translate(50,182) scale(3.2)':'translate(50,66) scale(3.6)','data-medal':'true'});
     add(g,'path',{d:'M-9 -15 H9 L7 -3 L0 3 L-7 -3Z',fill:'#b54848'});
     add(g,'path',{d:'M-2.8 -15 H2.8 V0 H-2.8Z',fill:'#eac479'});
     add(g,'circle',{cy:9,r:9,fill:'#bd903b',stroke:'#f1cb78','stroke-width':'1.4'});
     add(g,'path',{d:star,transform:'translate(0,8) scale(.65)',fill:'#ffe3a1'});
   }
-  function status(svg,type,x,y) {
-    const c=colors[type],g=add(svg,'g',{transform:`translate(${x},${y}) scale(1.15)`,'data-status':type});
+  function status(svg,type,x,y,scale) {
+    const c=colors[type],g=add(svg,'g',{transform:`translate(${x},${y}) scale(${scale})`,'data-status':type});
     add(g,'title',{},labels[type]);
     if(type==='stun'){
-      add(g,'path',{d:'M0 -14 L15 12 H-15Z',fill:c});
+      add(g,'path',{d:'M0 -14 L15 12 H-15Z',fill:c,stroke:'#29251f','stroke-width':1.4,'stroke-linejoin':'round'});
       add(g,'path',{d:'M0 -5 V3',stroke:'#29251f','stroke-width':3.4,'stroke-linecap':'round'});
       add(g,'circle',{cy:7,r:1.9,fill:'#29251f'});
     } else if(type==='fire'){
-      add(g,'path',{d:'M-5 -5 L0 -15 L5 -5 V13 H-5Z',fill:c});
+      add(g,'path',{d:'M-5 -5 L0 -15 L5 -5 V13 H-5Z',fill:c,stroke:'#3b1d20','stroke-width':1.2});
+      add(g,'path',{d:'M-11 11 L11 -11',stroke:'#3b1d20','stroke-width':5,'stroke-linecap':'round'});
       add(g,'path',{d:'M-11 11 L11 -11',stroke:c,'stroke-width':3.2,'stroke-linecap':'round'});
     } else {
-      add(g,'path',{d:'M-11 -7 H3 L9 -2 H14 V9 H-11Z M-16 -3 H-11 M-16 4 H-11 M-5 -13 H5 M0 -13 V-7',stroke:c,fill:'none','stroke-width':3,'stroke-linejoin':'round'});
+      const d='M-11 -7 H3 L9 -2 H14 V9 H-11Z M-16 -3 H-11 M-16 4 H-11 M-5 -13 H5 M0 -13 V-7';
+      add(g,'path',{d,stroke:'#251931',fill:'none','stroke-width':5,'stroke-linejoin':'round'});
+      add(g,'path',{d,stroke:c,fill:'none','stroke-width':3,'stroke-linejoin':'round'});
     }
   }
-  function tile(unit,team,rear=false) {
-    const svg=node('svg',{viewBox:'0 0 256 256',role:'img',class:'cb-unit', 'data-unit':unit?.id||'empty'});
-    svg.style.cssText='width:100%;height:auto;aspect-ratio:1;display:block;overflow:hidden;min-width:0';
-    const col=team==='r'?'#e25353':'#508fec';
+  function drawStatuses(svg,unit,rear) {
+    const stunned=unit.statuses.includes('stun');
+    const faults=['mobility','fire'].filter(s=>unit.statuses.includes(s));
+    const cx=rear?256:128,cy=rear?128:256;
+    const normal=rear?3.4:4.4,small=rear?2.4:2.6;
+    if(!stunned&&!faults.length)return;
+    if(stunned&&!faults.length){status(svg,'stun',cx,cy,normal);return;}
+    if(stunned)status(svg,'stun',cx,rear?73:190,normal);
+    const y=stunned?(rear?172:320):cy;
+    if(faults.length===1)status(svg,faults[0],cx,y,normal);
+    else faults.forEach((type,i)=>status(svg,type,cx+(i===0?-62:62),y,small));
+  }
+  function grass(svg) {
+    add(svg,'path',{d:'M0 12 Q16 -9 32 12 Q48 -9 64 12 Q80 -9 96 12 Q112 -9 128 12',
+      transform:'translate(192,8)',stroke:'#42a66a','stroke-width':6,fill:'none','stroke-linecap':'round','data-terrain':'grass'});
+  }
+  function wrench(svg) {
+    add(svg,'path',{d:'M-9 -12 A10 10 0 0 0 3 1 L15 13 A4 4 0 0 0 21 7 L9 -5 A10 10 0 0 0 5 -16 L5 -8 L-1 -6 L-7 -11 Z',
+      transform:'translate(241,129) scale(3)',fill:'currentColor',opacity:.85,'data-placeholder':'repair'});
+  }
+  function wall(svg,team) {
+    const y=team==='r'?268:-12;
+    add(svg,'path',{d:`M1 ${y} H511`,stroke:'currentColor','stroke-width':12,'data-cover':'wall'});
+  }
+  function outline(svg,width,height,empty=false) {
+    add(svg,'rect',{x:1,y:1,width:width-2,height:height-2,rx:7,fill:'none',stroke:'currentColor',
+      'stroke-opacity':empty ? .3 : .55,'stroke-width':2,...(empty?{'stroke-dasharray':'13 8'}:{})});
+  }
+  function rankStar(svg,x,y,rank){
+    const g=add(svg,'g',{transform:`translate(${x},${y}) scale(2.6)`,'data-rank':'true'});
+    add(g,'path',{d:star,fill:rank>=1?'#eab308':'none',stroke:'#eab308','stroke-width':1});
+    if(rank===.5){
+      const clip='cb-star-'+(++uid),defs=add(g,'defs'),cp=add(defs,'clipPath',{id:clip});
+      add(cp,'rect',{x:-11,y:-11,width:11,height:22});
+      add(g,'path',{d:star,fill:'#eab308','clip-path':`url(#${clip})`});
+    }
+  }
+  function bars(svg,unit,rear,width,height) {
+    const hpMax=unit.kind==='arv'?3:4,step=(248+4)/hpMax,w=step-4;
+    for(let i=0;i<hpMax;i++) {
+      const offset=4+i*step;
+      add(svg,'rect',{...(rear?{x:width-24,y:offset,width:18,height:w}:{x:offset,y:height-24,width:w,height:18}),
+        rx:2,fill:i<unit.hp?'#269b68':'currentColor',opacity:i<unit.hp?1:.22,'data-hp':i+1});
+    }
+    for(let i=0;i<2;i++){
+      const rank=unit.stars-i;if(rank<=0)continue;
+      const center=4+(rear?i:hpMax-1-i)*step+w/2;
+      rankStar(svg,rear?width-58:center,rear?center:height-50,rank);
+    }
+  }
+  function tile(unit,team,rear=false,index=0) {
+    const width=rear?512:256,height=rear?256:512;
+    const svg=node('svg',{viewBox:`0 0 ${width} ${height}`,role:'img',class:'cb-unit','data-unit':unit?.id||'empty','data-orientation':rear?'horizontal':'vertical'});
+    svg.style.cssText=`width:100%;height:auto;aspect-ratio:${rear?'2':'1/2'};display:block;overflow:visible;min-width:0`;
+    const col=team==='r'?'#ff7777':'#75aaff';
     if(!unit){
-      add(svg,'rect',{x:2,y:2,width:252,height:252,rx:9,stroke:'currentColor','stroke-opacity':.28,'stroke-width':2,fill:'none','stroke-dasharray':'13 8'});
-      if(rear)add(svg,'text',{x:128,y:139,'text-anchor':'middle','font-size':30,fill:'currentColor',opacity:.45},'维修位');
+      outline(svg,width,height,true);
+      if(rear&&index===1){grass(svg);wrench(svg);}
+      if(rear&&index===0)wall(svg,team);
       return svg;
     }
     const hpMax=unit.kind==='arv'?3:4;
@@ -173,41 +228,32 @@
     svg.setAttribute('aria-label',unit.id+(unit.dead?' 退出战斗':` ${unit.hp}/${hpMax} HP ${unit.stars}星 ${unit.statuses.map(s=>labels[s]).join(' ')}`));
     const art=add(svg,'g',{'data-layer':'art',opacity:unit.dead ? .16 : 1});
     if(unit.kind==='arv'){
-      const g=add(art,'g',{transform:'translate(49,53)',fill:'none',stroke:col,'stroke-width':6,'stroke-linejoin':'round'});
+      const g=add(art,'g',{transform:rear?'translate(188,40) scale(1.15)':'translate(65,150) scale(1.15)',fill:'none',stroke:col,'stroke-width':6,'stroke-linejoin':'round'});
       add(g,'rect',{x:5,y:50,width:91,height:62,rx:7});
       add(g,'path',{d:'M18 50 V26 H65 L88 50 M65 26 L91 3 L117 29'});
-      add(art,'text',{x:99,y:199,'font-size':29,'text-anchor':'middle',fill:col,'font-weight':650},'ARV');
+      add(art,'text',{x:rear?245:128,y:rear?213:360,'font-size':36,'text-anchor':'middle',fill:col,'font-weight':650},'ARV');
     } else {
-      art.setAttribute('transform',team==='r'?'translate(93,224) scale(.74) rotate(-90)':'translate(93,15) scale(.72) rotate(90)');
-      // Only trusted constants and a host-created ID go into SVG markup.
+      // The hull fills almost the entire slot width. The gun is intentionally
+      // allowed to overhang into the central gap / beyond the repair slot.
+      art.setAttribute('transform',rear?(team==='r'?'translate(612,128) scale(2.18) rotate(180)':'translate(628,128) scale(2.18) rotate(180)')
+        :team==='r'?'translate(128,612) scale(2.18) rotate(-90)':'translate(128,-116) scale(2.18) rotate(90)');
       const prefix='cb-sprite-'+(++uid);
       art.innerHTML=team==='r'?bv(prefix):m1(prefix);
     }
-    if(unit.smoke==='active'&&!unit.dead)add(svg,'rect',{x:2,y:2,width:252,height:252,rx:7,fill:'#a0a0a0','fill-opacity':.4,'data-layer':'smoke'});
-    add(svg,'rect',{x:1,y:1,width:254,height:254,rx:8,fill:'none',stroke:'currentColor','stroke-opacity':.48,'stroke-width':2});
-    add(svg,'text',{x:242,y:31,'text-anchor':'end','font-size':30,'font-weight':700,fill:col},unit.id);
+    if(unit.smoke==='active'&&!unit.dead)add(svg,'rect',{x:2,y:2,width:width-4,height:height-4,rx:7,fill:'#d3d3d3','fill-opacity':.2,'data-layer':'smoke'});
+    outline(svg,width,height);
+    if(rear&&index===1)grass(svg);
+    if(rear&&index===0)wall(svg,team);
+    // HUD coordinates rotate with the slot; glyphs themselves remain upright.
+    add(svg,'text',{x:rear?14:244,y:52,'text-anchor':rear?'start':'end','font-size':50,'font-weight':800,fill:col,'data-label':'true'},unit.id);
     if(unit.dead){
-      add(svg,'path',{d:'M50 48 L206 204 M206 48 L50 204',stroke:'#e25353','stroke-width':13,'stroke-linecap':'round'});
+      add(svg,'path',{d:`M${width*.16} ${height*.16} L${width*.84} ${height*.84} M${width*.84} ${height*.16} L${width*.16} ${height*.84}`,stroke:'#e25353','stroke-width':20,'stroke-linecap':'round'});
       return svg;
     }
-    if(unit.medal)medal(svg);
-    if(unit.kind!=='arv' && unit.smoke!=='spent')
-      add(svg,'circle',{cx:172,cy:22,r:7,fill:unit.smoke==='active'?'#fff':'#808080',stroke:'currentColor','stroke-opacity':.22});
-    const order=['stun','fire','mobility'].filter(s=>unit.statuses.includes(s));
-    order.forEach((s,i)=>status(svg,s,214,66+i*48));
-    const w=unit.kind==='arv'?48:35;
-    for(let i=0;i<hpMax;i++)add(svg,'rect',{x:13+i*(w+5),y:236,width:w,height:9,rx:1.5,fill:i<unit.hp?'#269b68':'currentColor',opacity:i<unit.hp?1:.16});
-    for(let i=0;i<2;i++){
-      const rank=unit.stars-i;
-      if(rank<=0)continue;
-      const g=add(svg,'g',{transform:`translate(${203+29*i},240) scale(1.12)`});
-      add(g,'path',{d:star,fill:rank>=1?'#eab308':'none',stroke:'#eab308','stroke-width':1});
-      if(rank===.5){
-        const clip='cb-star-'+(++uid),defs=add(g,'defs'),cp=add(defs,'clipPath',{id:clip});
-        add(cp,'rect',{x:-11,y:-11,width:11,height:22});
-        add(g,'path',{d:star,fill:'#eab308','clip-path':`url(#${clip})`});
-      }
-    }
+    if(unit.medal)medal(svg,rear);
+    if(unit.kind!=='arv'&&unit.smoke!=='spent')add(svg,'circle',{cx:rear?144:126,cy:36,r:14.4,fill:unit.smoke==='active'?'#fff':'#bfc3c6','data-smoke-dot':'true'});
+    drawStatuses(svg,unit,rear);
+    bars(svg,unit,rear,width,height);
     return svg;
   }
   function render(board){
@@ -217,18 +263,23 @@
     function row(units,team,rear){
       const line=document.createElement('div');
       line.className=rear?'cb-armor-rear':'cb-armor-front';
-      line.style.cssText='display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;min-width:0';
+      line.style.cssText='display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;min-width:0;align-items:start';
       units.forEach((u,i)=>{
-        const t=tile(u,team,rear);
-        if(rear)t.style.gridColumn=String(i+3);
+        const t=tile(u,team,rear,i);
+        if(rear)t.style.gridColumn=i===0?'2 / span 2':'4 / span 2';
         line.append(t);
       });
       root.append(line);
     }
     row(board.r.rear,'r',true);row(board.r.front,'r',false);
     const divider=document.createElement('div');
-    divider.style.cssText='height:1px;background:currentColor;opacity:.4;margin:2px 0';
-    root.append(divider);
+    divider.className='cb-armor-gap';
+    // Six equal columns have five 4px gaps. One long tile is twice a column.
+    // Account for the two 5px row gaps in the full front-to-front distance.
+    divider.style.cssText='position:relative;padding-top:max(0px, calc((100% - 20px) / 3 - 10px));min-width:0';
+    const center=document.createElement('div');
+    center.style.cssText='position:absolute;left:0;right:0;top:50%;height:1px;background:currentColor;opacity:.4';
+    divider.append(center);root.append(divider);
     row(board.b.front,'b',false);row(board.b.rear,'b',true);
     return root;
   }

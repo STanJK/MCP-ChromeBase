@@ -48,7 +48,7 @@ function demoBoard(s) {
       tank('R04',3,1,['fire'],'spent'),
       null,
       tank('R06',2,.5,['mobility'])
-    ],rear:[arv('R-ARV'),tank('R05',2,1,['fire'],'spent')]},
+    ],rear:[arv('R-ARV'),tank('R05',2,2,['stun','fire','mobility'],s.turn<3?'active':'spent',true)]},
     b:{front:[
       tank('B01',0),
       tank('B02',3,.5,[],s.turn<3?'active':'spent'),
