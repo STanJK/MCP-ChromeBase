@@ -114,6 +114,10 @@ function renderModules(){
   const items=new Map(found.map(x=>[x.id,x]));
   for(const mod of state.modules)items.set(mod.id,mod);
   for(const id of state.errors)items.set(id,{id,error:'文件缺失或版本已改变，请先停用，再重新审核。',stale:true});
+  const previous=find('viewModule').value;
+  find('viewModule').replaceChildren(...state.modules.map(m=>new Option(m.title,m.id)));
+  if(state.modules.some(m=>m.id===previous))find('viewModule').value=previous;
+  find('pin').disabled=!state.modules.length;
   views.clear();
   find('modules').replaceChildren();
   for(const mod of items.values()) {
@@ -239,7 +243,7 @@ action('scan',()=>location.reload());
 action('pin',async()=>{
   if(!await chrome.permissions.request({origins:['https://chatgpt.com/*']})) throw Error('未授权网页显示');
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-  await send('pin',{tabId:tab.id,position:find('position').value});
+  await send('pin',{tabId:tab.id,position:find('position').value,moduleId:find('viewModule').value});
   notice('已投放。可收起侧栏，拖动网页卡片标题移动。');
 });
 action('unpin',async()=>{await send('unpin');notice('已收回网页显示');});

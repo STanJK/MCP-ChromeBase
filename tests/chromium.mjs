@@ -22,6 +22,7 @@ globalThis.fetch=async (url,opts)=>{
   if(opts.method==='POST'){
     const payload=JSON.parse(opts.body);
     if(!payload.resp_json?.result?.content?.length) return new Response(null,{status:400});
+    globalThis.fixtureResult=JSON.parse(payload.resp_json.result.content[0].text).turn;
     return Response.json({status:'ok'});
   }
   await new Promise(resolve=>setTimeout(resolve,400));
@@ -31,20 +32,23 @@ globalThis.fetch=async (url,opts)=>{
     jsonrpc:{jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'armor__advance'}}}]});
 };
 `;
-// Only expose diagnostics for the disposable sample, never in a user installation.
-const sandbox=join(root,'sandbox.js'),runner=join(root,'runner.mjs');
-await writeFile(sandbox,(await readFile(sandbox,'utf8')).replace("error:'module'","error:'module',detail:[e.message,e.lineno,e.colno]"));
-await writeFile(runner,(await readFile(runner,'utf8')).replace("new UserError('沙箱无法加载本地 Worker')",
-  "new UserError('Worker error '+JSON.stringify(result.detail))")
-  .replace("catch { postMessage({error:'execution'}); }","catch(e) { postMessage({error:'module',detail:[data.action,e.message]}); }"));
 const worker=join(root,'worker.js');
 await writeFile(worker,mock+'\n'+await readFile(worker,'utf8'));
-const launch=async()=>{
+const waitForAdvance = async sw=>{
+  for(let tries=0;tries<80;tries++) {
+    const advanced=await sw.evaluate(()=>globalThis.fixtureResult);
+    if(advanced) return advanced;
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  throw Error('No background tool result');
+};
+const launch=async(expectTurn=0)=>{
   const context=await chromium.launchPersistentContext(join(temp,'profile'),{
     channel:'chromium',headless:true,args:['--disable-extensions-except='+root,'--load-extension='+root]});
   context.setDefaultTimeout(13000);
   context.on('console',m=>{if(m.type()==='error') console.log('Browser error:',m.text().slice(0,200));});
   const sw=context.serviceWorkers()[0]??await context.waitForEvent('serviceworker');
+  if(expectTurn) assert.equal(await waitForAdvance(sw),expectTurn);
   const page=await context.newPage();
   await context.route('https://chatgpt.com/**',route=>route.fulfill({contentType:'text/html',body:
     '<html><body><main><div data-final-response style="width:550px">Fixture</div></main></body></html>'}));
@@ -74,7 +78,7 @@ try{
       port.disconnect();
       if(m.error)reject(new Error(m.error));else resolve();
     });
-    port.postMessage({seq:1,action:'pin',tabId,position:'right'});
+    port.postMessage({seq:1,action:'pin',tabId,position:'right',moduleId:'armor'});
   }),tabId);
   const card=chat.locator('body > div');
   await card.waitFor();
@@ -97,11 +101,13 @@ try{
   await page.locator('#allow input').waitFor();
   await page.check('#auto');
   await click('#issue');
-  await page.getByText(/已连接/).first().waitFor();
-  await click('[data-tab="board"]');
-  await page.getByText(/第 2 回合/).first().waitFor();
+  await page.locator('#revoke').waitFor({state:'visible'});
+  await page.close();
+  assert.equal(await waitForAdvance(instance.sw),2);
+  console.log('Tool executed with panel closed');
   await context.close();
-  instance=await launch();
+  instance=await launch(3);
+  console.log('Tool executed after browser restart before opening any panel');
   await instance.page.getByText(/第 3 回合/).first().waitFor();
   assert.equal(await instance.page.locator('.smoke').count(),0);
   await instance.page.click('#revoke');

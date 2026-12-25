@@ -3,7 +3,7 @@ import {database,UserError,requireThat} from './vault.mjs';
 import {registerRunner} from './runner.mjs';
 
 const admins=new Set();
-let display=null, expiryTimer, previous;
+let display=null, pinnedId, expiryTimer, previous;
 const engine=createEngine(database(),{
   schedule(when) {
     clearTimeout(expiryTimer);
@@ -25,7 +25,9 @@ async function check() {
 
 function render() {
   if (!display) return;
-  const views=engine.view(), body=JSON.stringify(views);
+  const views=engine.view().filter(v=>v.id===pinnedId);
+  if (!views.length) return unpin();
+  const body=JSON.stringify(views);
   if (body===previous) return;
   previous=body;
   try { display.postMessage({views}); } catch { display=null; }
@@ -35,7 +37,8 @@ function unpin() {
   display=null;
   previous=null;
 }
-async function pin(tabId,position) {
+async function pin(tabId,position,moduleId) {
+  requireThat(engine.view().some(v=>v.id===moduleId),'请选择已启用的显示模块');
   requireThat(Number.isInteger(tabId) && ['right','left','inline','overlay','fullscreen'].includes(position),'请选择显示位置');
   const tab=await chrome.tabs.get(tabId);
   requireThat(tab.active && tab.url?.startsWith('https://chatgpt.com/'),'请切回 ChatGPT 网页，再从侧栏投放');
@@ -44,6 +47,7 @@ async function pin(tabId,position) {
   requireThat(frame?.documentId && frame.result===true,'无法挂载网页视图，请刷新页面');
   const port=chrome.tabs.connect(tabId,{name:'chromebase-view',documentId:frame.documentId});
   port.onDisconnect.addListener(()=>{if(display===port)display=null;});
+  pinnedId=moduleId;
   display=port;
   port.postMessage({position});
   render();
@@ -65,7 +69,7 @@ chrome.runtime.onConnect.addListener(port=>{
     if (!msg || !Number.isInteger(msg.seq)) return;
     let reply;
     try {
-      if (msg.action==='pin') { await engine.boot(); await pin(msg.tabId,msg.position); }
+      if (msg.action==='pin') { await engine.boot(); await pin(msg.tabId,msg.position,msg.moduleId); }
       else if (msg.action==='unpin') unpin();
       else reply={data:await engine.manage(msg,operator)};
     } catch (err) {

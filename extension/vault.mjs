@@ -52,9 +52,12 @@ export function vault(store, now = Date.now) {
     await store.remove(ref);
     transient = undefined;
   }
-  async function save({id,key,expires,persist}) {
+  function validate({id,key,expires}) {
     requireThat(validId(id) && typeof key === 'string' && /^[!-~]{1,1024}$/.test(key),'请检查 Tunnel ID 与运行密钥');
     requireThat(Number.isSafeInteger(expires) && expires > now(),'请设置未来的本地失效时间');
+  }
+  async function save({id,key,expires,persist}) {
+    validate({id,key,expires});
     const record = {id,expires,version:crypto.randomUUID(),iv:random(12)};
     record.deviceKey = await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
     record.ciphertext = await crypto.subtle.encrypt({
@@ -83,7 +86,7 @@ export function vault(store, now = Date.now) {
     try { return new TextDecoder().decode(bytes); }
     finally { bytes.fill(0); }
   }
-  return {save,metadata,open,clear};
+  return {save,metadata,open,clear,validate};
 }
 
 // Local management unlock, independent of the runtime key and session lifetime.

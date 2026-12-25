@@ -25,7 +25,7 @@
 
 ## 网页显示
 
-打开目标 ChatGPT 标签页，通过侧栏选择右侧、左侧、最新回复下方、浮窗或网页全屏，点「投到 ChatGPT」。只在首次投放时按需申请 `https://chatgpt.com/*` 权限。拖标题可移动，右上角可折叠、放大或关闭。投放的是实时视图，跟随最新状态，不保存历史回合截图。
+打开目标 ChatGPT 标签页，通过侧栏选择要显示的单个模块，再选择右侧、左侧、最新回复下方、浮窗或网页全屏，点「投到 ChatGPT」。只在首次投放时按需申请 `https://chatgpt.com/*` 权限。拖标题可移动，右上角可折叠、放大或关闭。投放的是实时视图，跟随最新状态，不保存历史回合截图。
 
 只向被选中的文档发送展示数据。切换对话、刷新目标页或后台重启后请重新投放。自动恢复 Tunnel 不会自动打开网页或将上次的画面发送到别的对话。不要把不希望显示在网页上的内容放在模块视图中。
 
@@ -33,7 +33,7 @@
 
 把 **examples/counter/** 整个复制到 **extension/module/**，点「重新扫描」。若未出现，重新加载扩展。目录名以小写字母开头，限 40 个小写字母、数字、短横线。清单 `module.json` 中的 `id` 与目录同名，`api` 为 1，`title` 为显示名。
 
-- 入口 `index.mjs` 是单文件、自包含的 ES 模块。以命名声明导出 `initial`、`tools` 和可选的 `view(snapshot)`。入口和清单各限 1 Mi 字符，返回的 JSON 限 256 Ki 字符。每次独立运行，不能依赖上次调用的 JS 全局变量。
+- 入口 `index.mjs` 是单文件、自包含的 ES 模块。以行首的简单命名声明（如 `export const tools`）导出 `initial`、`tools` 和可选的 `view(snapshot)`。沙箱通过 classic Worker 运行这些声明，不支持 import、转导出、默认导出和顶层 await。入口和清单各限 1 Mi 字符，返回的 JSON 限 256 Ki 字符。每次独立运行，不能依赖上次调用的 JS 全局变量。
 - 工具声明包含 name、description、inputSchema、run(args, state, context)。可选 label、example、readOnly。模块自己检查参数，读取 `state.read()` 的副本，用 `state.write(value)` 提交候选状态。宿主复查权限后才保存。只读工具不允许写入。超时会销毁工作线程。
 - 用 `view` 返回可序列化的 `{title,detail,columns,cells}`。单元格为 `{text,tone,highlight}`，tone 可用 r 或 b。宿主按文本绘制，不接受页面脚本、HTML 或任意资源地址。旧版 `render(root, state)` 不再执行。
 - 修改清单、入口或执行适配器后，旧授权不会自动接受新包。重新加载扩展、停用旧绑定、审核新版本后启用，保存配置新版本，再签发会话。

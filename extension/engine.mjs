@@ -207,6 +207,7 @@ export function createEngine({settings,secrets}, {
         requireThat(open(),'请先解锁管理操作');
         switch(msg.action) {
           case 'credential':
+            credentials.validate(msg);
             if (config.session) await revoke('凭据已变更，需新建会话');
             keyInfo=await credentials.save(msg);
             break;
