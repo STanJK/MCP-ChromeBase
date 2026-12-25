@@ -94,6 +94,18 @@ try{
   const card=chat.locator('body > div');
   await card.waitFor();
   assert.ok(await card.evaluate(node=>!node.shadowRoot && node.offsetWidth>0));
+  // Armor side projection fills the available vertical viewport. Its width
+  // stays bounded and shrinking the window does not force off-screen edges.
+  for(const height of [1040,720]){
+    await chat.setViewportSize({width:1280,height});
+    await chat.waitForFunction(h=>{
+      const r=document.querySelector('body > div')?.getBoundingClientRect();
+      return r&&Math.abs(r.top-48)<1&&Math.abs(r.bottom-(h-8))<1;
+    },height);
+    const rect=await card.boundingBox();
+    assert.ok(rect.width<=430&&Math.abs(rect.height-(height-56))<1);
+  }
+
   // Sample rendered pixels from the local fixture without opening the closed shadow root.
   async function expectFrame(surface,ink) {
     const png=await card.screenshot();

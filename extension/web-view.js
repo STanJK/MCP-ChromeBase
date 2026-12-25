@@ -32,14 +32,25 @@
     [data-dark] .b{background:#17293f;color:#a7d4ff}[data-dark] .r{background:#3b2021;color:#ffb8ad}
     .grid .hi{background:repeating-linear-gradient(130deg,#f8f1d1 0 5px,#ddd3ac 5px 9px);color:#222}
     section.full{max-width:930px;margin:auto;max-height:94vh;font-size:clamp(15px,2vw,24px)}
+    /* A single armor board in a side/float projection uses viewport height.
+       Preserve the card's intrinsic width and all tile aspect ratios; only the
+       central battlefield grows. Short windows scroll normally. */
+    section.armor-tall{display:flex;flex-direction:column;max-height:none;overflow:hidden}
+    section.armor-tall>header{flex:none}
+    section.armor-tall>.projection-body:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+    section.armor-tall article{display:flex;flex-direction:column;flex:1 0 auto;min-height:0}
+    section.armor-tall .cb-armor-board{display:flex!important;flex:1 0 auto;flex-direction:column}
+    section.armor-tall .cb-armor-board>*{flex:none}
+    section.armor-tall .cb-armor-gap{flex:1 0 auto}
+
   `);
-  const box=make('section'),header=make('header'),body=make('div');
+  const box=make('section'),header=make('header'),body=make('div',null,'projection-body');
   const minimize=make('button','−'),expand=make('button','⛶'),close=make('button','×');
   minimize.title='收起或展开';expand.title='切换大图';close.title='关闭网页显示';
   header.append(make('strong','CHROMEBASE'),minimize,expand,close);
   box.append(header,body);
   shadow.append(style,box);
-  let mode='right',lastMode='right',port,move,xy,raf,timer,armorBoard=false;
+  let mode='right',lastMode='right',port,move,xy,raf,timer,armorBoard=false,singleArmor=false;
   // Composite CSS colors only. The scratch pixel never contains page content.
   const pixel=new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
   let palette;
@@ -78,7 +89,11 @@
     const anchor=last[last.length-1];
     const composer=document.querySelector('#prompt-textarea')?.closest('form');
     const inline=mode==='inline' && anchor;
-    box.className=mode==='fullscreen'?'full':'';
+    const tall=singleArmor&&!body.hidden&&['right','left','overlay'].includes(mode);
+    box.className=mode==='fullscreen'?'full':tall?'armor-tall':'';
+    // Leave the page's header row clear and keep a small bottom gutter.
+    const tallTop=h>=520?48:8;
+    box.style.height=tall?Math.max(0,h-tallTop-8)+'px':'';
     if (inline) {
       host.style.cssText='position:relative;width:100%;margin:16px auto;max-width:750px';
       if (anchor.nextElementSibling!==host) anchor.after(host);
@@ -98,12 +113,13 @@
     const width=Math.min(w-24, gutter?Math.min(armorBoard?430:400,edge-(armorBoard?20:32)):armorBoard?430:336);
     const x=mode==='left'?16:w-width-16;
     const left=Math.max(6,Math.min(w-width-6,xy?.x??x));
-    const top=Math.max(6,Math.min(h-box.offsetHeight-8,xy?.y??(gutter?(h-box.offsetHeight)/2:72)));
+    const top=tall?tallTop:Math.max(6,Math.min(h-box.offsetHeight-8,xy?.y??(gutter?(h-box.offsetHeight)/2:72)));
     host.style.cssText='position:fixed;z-index:1000;left:'+left+'px;top:'+top+'px;width:'+width+'px';
   }
   function schedule(){ if (!raf) raf=requestAnimationFrame(position); }
   function paint(views) {
     armorBoard=views.some(({display:v})=>v.kind==='armor-board'&&v.board);
+    singleArmor=armorBoard&&views.length===1;
     body.replaceChildren();
     if (!views.length) body.append(make('article','请在扩展中启用模块'));
     for (const {title,display:v} of views) {
