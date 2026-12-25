@@ -9,16 +9,29 @@
 </head>
 <body>
   <header>
-    <div><small>MCP / LOCAL</small><h1>模块台</h1></div>
+    <div><small>MCP / CHROMEBASE</small><h1>模块台</h1></div>
     <button id="rescan" title="重读目录并停用当前模块">重新扫描</button>
   </header>
-  <p class="hint">仅在本地运行。模块与扩展共享权限，只启用可信代码。</p>
+  <p class="hint">默认离线。模块共享扩展权限，只加载可信代码。</p>
+  <section class="log">
+    <div class="line"><h2>Secure MCP Tunnel</h2><button id="stop" hidden>断开</button></div>
+    <p id="status" role="status">未连接</p>
+    <details id="setup">
+      <summary>选择模块并连接</summary>
+      <div id="share"></div>
+      <label>Tunnel ID<input id="tunnelId" placeholder="tunnel_…" autocomplete="off" spellcheck="false"></label>
+      <label>运行密钥<input id="key" type="password" autocomplete="off" spellcheck="false"></label>
+      <p>仅本次使用。所选模块的全部工具将可被远端调用。请使用独立 Tunnel 和受限密钥，保持面板打开。</p>
+      <button class="primary" id="connect" disabled>连接并共享所选模块</button>
+    </details>
+    <button id="again" hidden>重新载入后配置</button>
+  </section>
   <main id="modules">正在读取 module/ …</main>
   <section class="log">
     <div class="line"><h2>调用记录</h2><button id="list">列出工具</button></div>
     <p id="summary" role="status">还没有调用</p>
     <details><summary>查看最近一次 JSON-RPC</summary><pre id="output"></pre></details>
   </section>
-  <footer>0.1.0　/　未连接 Tunnel</footer>
+  <footer>0.2.0　/　MCP-ChromeBase</footer>
 </body>
 </html>

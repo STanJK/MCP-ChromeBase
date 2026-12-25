@@ -30,3 +30,9 @@ summary {cursor:pointer}
 pre {background:#eff4f1;color:#273c34;border-radius:7px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 monospace;max-height:40vh;overflow-y:auto}
 .error {color:#a13522;overflow-wrap:anywhere}
 footer {margin-top:20px}
+[hidden] {display:none!important}
+#setup summary {font-size:14px;font-weight:600;color:#165d50}
+#setup label {display:block;margin:10px 0;font-size:13px}
+#setup input:not([type=checkbox]) {display:block;width:100%;padding:8px;margin-top:3px;border-radius:6px;border:1px solid #cad6cf;font:13px monospace}
+#share input {accent-color:#165d50;vertical-align:middle;margin:0 6px 0 0}
+#connect {width:100%}

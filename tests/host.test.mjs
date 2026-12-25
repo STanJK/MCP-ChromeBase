@@ -104,5 +104,5 @@ test('reject duplicate registrations, unknown methods, invalid tool names and ma
   assert.equal((await rpc('other')).error.code,-32601);
   assert.equal((await call('bad')).error.code,-32602);
   assert.equal((await host.handle(null)).error.code,-32600);
-  assert.equal((await rpc('initialize')).result.serverInfo.name,'module-lab');
+  assert.equal((await rpc('initialize')).result.serverInfo.name,'mcp-chromebase');
 });

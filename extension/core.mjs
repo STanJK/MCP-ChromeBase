@@ -28,7 +28,7 @@ export function createHost(storage) {
     }
     return result;
   }
-  async function handle(req) {
+  async function handle(req, {signal,expires} = {}) {
     const base = {jsonrpc:'2.0', id:req?.id ?? null};
     const fail = (code, message) => ({...base, error:{code, message}});
     if (!isRecord(req) || req.jsonrpc !== '2.0' || typeof req.method !== 'string' ||
@@ -36,7 +36,9 @@ export function createHost(storage) {
     if (!('id' in req)) return null;
     if (req.method === 'ping') return {...base, result:{}};
     if (req.method === 'initialize') return {...base, result:{
-      protocolVersion:'2025-11-25', capabilities:{tools:{}}, serverInfo:{name:'module-lab',version:'0.1.0'}
+      protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(req.params?.protocolVersion)
+        ? req.params.protocolVersion : '2025-11-25',
+      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.2.0'}
     }};
     if (req.method === 'tools/list') return {...base, result:{tools:list()}};
     if (req.method !== 'tools/call') return fail(-32601, '未实现该方法');
@@ -47,7 +49,13 @@ export function createHost(storage) {
     const tool = mod?.tools?.get(name.slice(cut+2));
     if (!tool) return fail(-32602, '工具未启用或不存在');
     try {
-      const value = await tool.run(args, mod.state);
+      const check = () => {
+        signal?.throwIfAborted();
+        if (expires != null && performance.timeOrigin + performance.now() >= expires) throw Error('请求已超时');
+      };
+      check();
+      const state = {read:mod.state.read,write(value) { check(); mod.state.write(value); }};
+      const value = await tool.run(args, state, {signal});
       return {...base, result:{content:[{type:'text',text:JSON.stringify(value ?? null)}]}};
     } catch (error) {
       return {...base, result:{isError:true,content:[{type:'text',text:String(error.message ?? error)}]}};
