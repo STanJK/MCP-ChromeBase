@@ -42,8 +42,11 @@ async function fixture(){
     const engine=createEngine(db,{
       now:()=>opts.time,
       load:async(id,pin)=>{
-        if(opts.changed || (pin&&pin!==pkg.digest))throw Error();
-        return structuredClone(pkg);
+        const candidate=structuredClone({...pkg,id});
+        if(opts.changed)candidate.digest='edited-'+id;
+        opts.edit?.(candidate);
+        if(opts.broken || (pin&&pin!==candidate.digest))throw Error();
+        return candidate;
       },
       execute:async(source,input,signal,action)=>{
         if(action==='legacy')return opts.legacy??null;
@@ -201,4 +204,112 @@ test('view projection is bounded and drops non-display fields',()=>{
   assert.equal(v.cells.length,96);
   assert.deepEqual(Object.keys(v),['title','detail','columns','cells']);
   assert.deepEqual(v.cells[0],{tone:'',text:'ok',highlight:false});
+});
+
+const dev={id:'armor',enabled:true,password:'dev-passphrase'};
+test('development requires a fresh verification of an existing password even while unlocked',async()=>{
+  const {opts,secrets,settings}=await fixture();
+  await opts.begin();
+  assert.deepEqual((await opts.do('info')).development,[]);
+  await assert.rejects(opts.do('development',dev),/先设置管理口令/);
+  assert.equal(await secrets.get('admin'),undefined);
+  await opts.do('unlock',{password:dev.password});
+  await assert.rejects(opts.do('development',{...dev,password:'wrong-password'}),/不正确/);
+  await assert.rejects(opts.do('development',{...dev,id:'missing'}),/启用模块/);
+  await assert.rejects(opts.do('reloadModule',{id:'armor',enabled:true}),/先为此模块/);
+  await opts.do('lock');
+  const s=await opts.do('development',dev);
+  assert.deepEqual(s.development,['armor']);
+  assert.equal(s.unlocked,false);
+  assert.doesNotMatch(JSON.stringify([s,await settings.get('config')]),/dev-passphrase|wrong-password/);
+  await assert.rejects(opts.issue(),/解锁/);
+});
+test('hot reload keeps the same session, denials, read-only ceiling, state and trusted digest',async()=>{
+  const {opts,settings}=await fixture();
+  await opts.begin();
+  await opts.do('unlock',{password:dev.password});
+  const before=await opts.issue({deny:['armor__advance']});
+  await opts.do('local',{name:'armor__smoke',args:{unit:'r01'}});
+  await opts.do('development',dev);
+  await opts.do('lock');
+  opts.changed=true;
+  opts.edit=mod=>{
+    mod.title='Edited board';
+    mod.tools.find(t=>t.name==='state').readOnly=false;
+    mod.tools.push({...mod.tools[0],name:'extra'});
+  };
+  const after=await opts.do('reloadModule',{id:'armor'});
+  assert.equal(after.modules[0].title,'Edited board');
+  assert.equal(after.session.id,before.session.id);
+  assert.equal(after.session.expires,before.session.expires);
+  assert.equal((await settings.get('config')).enabled[0].digest,before.session.profile.pins.armor);
+  assert.equal(opts.connections.length,1);
+  assert.deepEqual((await opts.remote(list)).result.tools.map(t=>t.name),['armor__state']);
+  for(const name of ['armor__extra','armor__advance','armor__smoke','core__development'])
+    assert.equal((await opts.remote(rpc(name))).error.code,-32602);
+  assert.deepEqual(JSON.parse((await opts.remote(rpc('armor__state'))).result.content[0].text).smoke,{r01:2});
+  opts.fakeDirty=true;
+  assert.ok((await opts.remote(rpc('armor__state'))).result.isError);
+  opts.fakeDirty=false;
+  opts.edit=mod=>{mod.tools[0].description='';};
+  await assert.rejects(opts.do('reloadModule',{id:'armor'}),/保留原模块/);
+  assert.equal((await opts.do('info')).modules[0].title,'Edited board');
+  assert.equal((await opts.remote(rpc('armor__state'))).result.isError,undefined);
+  const off=await opts.do('development',{id:'armor',enabled:false});
+  assert.equal(off.status,'REVOKED');
+  assert.deepEqual(off.errors,['armor']);
+  assert.equal(opts.connections[0].signal.aborted,true);
+  await opts.restart();
+  assert.deepEqual((await opts.do('info')).development,[]);
+  assert.equal(opts.engine.view().length,0);
+});
+test('developer mode persists per binding and removed tools do not reappear or renew a lease',async()=>{
+  const {opts}=await fixture();
+  await opts.begin();
+  await opts.do('unlock',{password:dev.password});
+  await opts.do('enable',{id:'other'});
+  await opts.do('development',dev);
+  const issued=await opts.issue();
+  opts.changed=true;
+  opts.edit=mod=>{mod.tools=mod.tools.filter(t=>t.name!=='advance');};
+  await opts.restart();
+  const info=await opts.do('info');
+  assert.deepEqual(info.development,['armor']);
+  assert.deepEqual(info.errors,['other']);
+  assert.equal(info.session.id,issued.session.id);
+  assert.equal(opts.connections.length,2);
+  assert.deepEqual((await opts.remote(list)).result.tools.map(t=>t.name),['armor__state']);
+  assert.equal((await opts.remote(rpc('armor__advance'))).error.code,-32602);
+  opts.time=issued.session.expires;
+  await opts.engine.tick();
+  assert.equal((await opts.do('info')).status,'EXPIRED');
+  assert.equal(opts.connections.at(-1).signal.aborted,true);
+  await opts.do('disable',{id:'armor'});
+  const again=await opts.do('enable',{id:'armor',development:true});
+  assert.deepEqual(again.development,[]);
+});
+test('broken development build pauses recovery until fixed, then allows issue with existing profile',async()=>{
+  const {opts}=await fixture();
+  await opts.begin();
+  await opts.do('unlock',{password:dev.password});
+  await opts.do('development',dev);
+  const s=await opts.issue();
+  opts.broken=true;
+  await opts.restart();
+  assert.equal((await opts.do('info')).status,'ACTIVE');
+  assert.equal(opts.connections.length,1);
+  opts.broken=false;
+  opts.changed=true;
+  await opts.do('reloadModule',{id:'armor'});
+  assert.equal(opts.connections.length,2);
+  assert.equal((await opts.do('info')).session.id,s.session.id);
+  assert.equal((await opts.issue()).session.profile.id,opts.profileId);
+  assert.equal(opts.connections.length,3);
+  opts.changed=false;
+  await opts.do('reloadModule',{id:'armor'});
+  const off=await opts.do('development',{id:'armor',enabled:false});
+  assert.equal(off.status,'ACTIVE');
+  assert.deepEqual(off.development,[]);
+  await opts.restart();
+  assert.equal(opts.connections.length,4);
 });

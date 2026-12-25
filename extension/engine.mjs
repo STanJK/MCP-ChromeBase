@@ -27,10 +27,20 @@ export function createEngine({settings,secrets}, {
   const live=()=>status(config.session,now())==='ACTIVE';
   const idOf=name=>name.split('__')[0];
 
-  async function attach(id,pin) {
-    if (modules.has(id)) return;
-    const mod=await load(id,pin,execute);
-    let snapshot=await settings.get('state/'+id);
+  // Only the local binding can opt in. Neither the module nor a tool call sets this flag.
+  const developing=entry=>admin && Array.isArray(entry?.development?.readOnly);
+  const readOnlyNames=mod=>mod.tools.filter(t=>t.readOnly).map(t=>t.name);
+  async function attach(entry) {
+    const {id,digest}=entry;
+    const dev=developing(entry);
+    const mod=await load(id,dev ? undefined : digest,execute);
+    mod.development=dev;
+    if (dev) {
+      for (const tool of mod.tools) {
+        if (entry.development.readOnly.includes(tool.name)) tool.readOnly=true;
+      }
+    }
+    let snapshot=modules.has(id) ? modules.get(id).snapshot : await settings.get('state/'+id);
     if (snapshot===undefined) {
       const previous=await execute('',id,null,'legacy');
       snapshot=previous==null ? mod.initial : JSON.parse(previous);
@@ -50,13 +60,14 @@ export function createEngine({settings,secrets}, {
         }
         return result.value;
       }
-    }))});
+    }))},{replace:modules.has(id)});
     modules.set(id,mod);
   }
   const view=()=>[...modules.values()].map(({id,title,display})=>({id,title,display}));
   function snapshot() {
     return {
       admin,progress,connected:!!flight,credential:keyInfo,
+      development:config.enabled.filter(developing).map(entry=>entry.id),
       profiles:config.profiles,session:config.session,status:status(config.session,now()),
       modules:[...modules.values()].map(({id,title,tools,display})=>({id,title,tools,display})),
       errors:config.enabled.filter(x=>!modules.has(x.id)).map(x=>x.id),audit
@@ -118,7 +129,11 @@ export function createEngine({settings,secrets}, {
     const session=config.session;
     requireThat(live() && !flight,'会话已失效或正在连接');
     for (const cap of session.profile.grants) {
-      if (!session.deny.includes(cap)) requireThat(permitted(session,modules,cap,now()),'模块已更改，请重新授权');
+      if (session.deny.includes(cap)) continue;
+      const id=idOf(cap),mod=modules.get(id);
+      // A removed development tool stays invisible. Other approved tools can still resume.
+      if (mod?.development && !mod.tools.some(t=>toolName(id,t)===cap)) continue;
+      requireThat(permitted(session,modules,cap,now()),'模块已更改，请重新授权');
     }
     const key=await credentials.open(session.binding);
     requireThat(live(),'会话已过期');
@@ -155,8 +170,13 @@ export function createEngine({settings,secrets}, {
       else if (config.session.auto) {config.session.auto=false; await save();}
       if (before || !keyInfo) emit();
     } else if (!flight && live() && config.session.auto && now()>=retryAt) {
-      try { await start(); }
-      catch { await revoke('恢复失败，请检查凭据和模块版本'); }
+      const waiting=config.enabled.some(entry=>developing(entry) && !modules.has(entry.id) &&
+        config.session.profile.grants.some(cap=>idOf(cap)===entry.id && !config.session.deny.includes(cap)));
+      if (waiting) progress='等待开发模块修复，请在模块页重载';
+      else {
+        try { await start(); }
+        catch { await revoke('恢复失败，请检查凭据和模块版本'); }
+      }
       emit();
     } else if (before && !keyInfo) emit();
     nextExpiry();
@@ -166,11 +186,57 @@ export function createEngine({settings,secrets}, {
       config=await settings.get('config') ?? {enabled:[],profiles:[],session:null};
       audit=await settings.get('audit') ?? [];
       admin=!!await secrets.get('admin');
-      for (const {id,digest} of config.enabled) {
-        try { await attach(id,digest); } catch { /* missing or changed packages stay disabled */ }
+      for (const entry of config.enabled) {
+        try { await attach(entry); } catch { /* keep unavailable packages detached */ }
       }
       await tick();
     });
+  }
+  async function development(msg) {
+    const entry=config.enabled.find(e=>e.id===msg.id);
+    requireThat(entry && validModule(msg.id),'请先启用模块');
+    const {id}=entry;
+    const mod=modules.get(id);
+    if (msg.action==='reloadModule') {
+      requireThat(developing(entry),'请先为此模块开启开发者模式');
+      // attach validates the catalog and the view before replacing the live instance.
+      try { await attach(entry); }
+      catch { throw new UserError(mod?'重载失败，已保留原模块和棋盘':'重载失败，请检查模块清单、入口和视图'); }
+      await tick();
+      return;
+    }
+    requireThat(typeof msg.enabled==='boolean' && msg.enabled!==developing(entry),'开发状态已改变，请刷新');
+    if (msg.enabled) {
+      await authenticate(secrets,msg.password,{existingOnly:true});
+      const readOnly=mod ? readOnlyNames(mod) : entry.readOnly ?? [];
+      const next={...entry,development:{readOnly}};
+      // Keep the original digest intact. Persist before permitting a changed package.
+      const enabled=config.enabled.map(e=>e===entry?next:e);
+      await settings.put('config',{...config,enabled});
+      config.enabled=enabled;
+      if (mod) mod.development=true;
+      else {
+        try { await attach(next); } catch { /* repair and retry with Reload */ }
+      }
+    } else {
+      const restored={...entry};
+      delete restored.development;
+      const enabled=config.enabled.map(e=>e===entry?restored:e);
+      const discard=!mod || mod.digest!==entry.digest;
+      const pin=config.session?.profile.pins[id];
+      const revokeSession=live() && pin && (discard || pin!==mod.digest);
+      const session=revokeSession ? {...config.session,revoked:now()} : config.session;
+      await settings.put('config',{...config,enabled,session});
+      config.enabled=enabled;
+      if (discard) {
+        modules.delete(id);
+        host.detach(id);
+      } else mod.development=false;
+      if (revokeSession) {
+        config.session=session;
+        halt('已恢复 SHA 校验，版本不匹配，请重新授权');
+      }
+    }
   }
   async function manage(msg,operator) {
     await boot();
@@ -179,7 +245,8 @@ export function createEngine({settings,secrets}, {
       return dispatchQueue(()=>dispatch({jsonrpc:'2.0',id:1,method:'tools/call',
         params:{name:msg.name,arguments:msg.args}}));
     }
-    return queue(async()=>{
+    const edit=msg.action==='development' || msg.action==='reloadModule';
+    const manageOne=()=>queue(async()=>{
       const open=()=>operator.until>now();
       const info=()=>({...snapshot(),unlocked:open(),until:operator.until||0});
       if (msg.action==='info') return info();
@@ -190,10 +257,13 @@ export function createEngine({settings,secrets}, {
         operator.until=now()+300000;
         return info();
       }
-      if (msg.action==='enable') {
+      if (edit) {
+        await development(msg);
+      } else if (msg.action==='enable') {
         requireThat(validModule(msg.id) && !config.enabled.some(x=>x.id===msg.id),'模块已绑定');
-        await attach(msg.id);
-        config.enabled.push({id:msg.id,digest:modules.get(msg.id).digest});
+        await attach({id:msg.id});
+        const mod=modules.get(msg.id);
+        config.enabled.push({id:msg.id,digest:mod.digest,readOnly:readOnlyNames(mod)});
         await save();
       } else if (msg.action==='disable') {
         if (config.session?.profile.pins[msg.id]) await revoke('关联模块已停用，会话已撤销');
@@ -242,6 +312,8 @@ export function createEngine({settings,secrets}, {
       emit();
       return info();
     });
+    // Keep reloads between tool calls. Acquire the dispatch queue before the settings queue.
+    return edit ? dispatchQueue(manageOne) : manageOne();
   }
   return {boot,manage,view,tick:async()=>{await boot();return queue(tick);}};
 }

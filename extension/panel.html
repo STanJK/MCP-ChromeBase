@@ -13,6 +13,7 @@
     <div><small>CHROMEBASE　/　03</small><h1>模块台</h1></div>
     <button id="scan">重新扫描</button>
   </header>
+  <div id="devStatus" role="status" hidden></div>
   <section class="connection">
     <div class="line"><b id="status" role="status">正在加载…</b><button id="revoke" hidden>撤销会话</button></div>
     <p id="session">本地模式</p>
@@ -48,6 +49,24 @@
         <input type="password" id="admin" placeholder="管理口令 · 至少 8 位" autocomplete="off" aria-label="管理口令">
         <button id="unlock" class="primary">解锁</button>
       </div>
+    </section>
+    <section class="log">
+      <details id="developer">
+        <summary>开发者模式</summary>
+        <p id="devHint"></p>
+        <div id="devControls" hidden>
+          <label>调试模块<select id="devModule"></select></label>
+          <div id="devStart">
+            <p>仅对此模块跳过 SHA 校验，重启后仍有效。修改后的同名工具可以沿用原授权，请只加载自己信任的代码。</p>
+            <label>验证管理口令<input type="password" id="devPassword" autocomplete="off" maxlength="256"></label>
+            <button id="devEnable" class="primary wide">验证并开启</button>
+          </div>
+          <div id="devStop" hidden>
+            <p>去「模块」点「重载」即可更新棋盘。关闭后恢复原版本校验，版本不符时会卸载模块并撤销关联会话。</p>
+            <button id="devDisable" class="wide">关闭开发者模式</button>
+          </div>
+        </div>
+      </details>
     </section>
     <section class="log">
       <div class="line"><h2>运行凭据</h2><button id="forget" hidden>清除</button></div>
@@ -96,6 +115,6 @@
       <h2>最近一次本地结果</h2><pre id="result">暂无</pre>
     </section>
   </main>
-  <footer>0.3.1　/　MCP-ChromeBase</footer>
+  <footer>0.3.2　/　MCP-ChromeBase</footer>
 </body>
 </html>

@@ -38,7 +38,9 @@ export function status(session,now=Date.now()) {
 export function permitted(session,modules,cap,now=Date.now()) {
   if (status(session,now)!=='ACTIVE' || !session.profile.grants.includes(cap) || session.deny.includes(cap)) return false;
   const id=cap.split('__')[0], mod=modules.get(id);
-  return !!mod && mod.digest===session.profile.pins[id] && mod.tools.some(t=>toolName(id,t)===cap);
+  const pin=session.profile.pins[id];
+  return !!mod && !!pin && (mod.digest===pin || mod.development===true) &&
+    mod.tools.some(t=>toolName(id,t)===cap);
 }
 
 export function auditEntry(session,cap,decision,result,started) {

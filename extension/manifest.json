@@ -3,7 +3,7 @@
   "minimum_chrome_version": "122",
   "name": "MCP-ChromeBase",
   "description": "在本机管理模块、授权和 Secure MCP Tunnel，按需将只读视图投到 ChatGPT 网页。",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "permissions": ["sidePanel","alarms","offscreen","scripting"],
   "host_permissions": ["https://api.openai.com/*"],
   "optional_host_permissions": ["https://chatgpt.com/*"],

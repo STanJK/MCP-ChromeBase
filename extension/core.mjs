@@ -3,8 +3,8 @@ const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // In-process subset used to test tool discovery and dispatch. No network listener.
 export function createHost(storage) {
   const active = new Map();
-  function attach(id, plugin) {
-    if (!/^[a-z][a-z0-9-]{0,39}$/.test(id) || active.has(id)) throw Error('模块 ID 无效或重复');
+  function attach(id, plugin, {replace=false}={}) {
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(id) || (active.has(id) && !replace)) throw Error('模块 ID 无效或重复');
     const tools = new Map();
     for (const tool of plugin.tools ?? []) {
       if (!/^[a-z][a-z0-9_]{0,49}$/.test(tool?.name ?? '') || tools.has(tool.name) ||
@@ -39,7 +39,7 @@ export function createHost(storage) {
     if (req.method === 'initialize') return {...base, result:{
       protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(req.params?.protocolVersion)
         ? req.params.protocolVersion : '2025-11-25',
-      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.3.1'}
+      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.3.2'}
     }};
     if (req.method === 'tools/list') return {...base, result:{tools:list(allowed)}};
     if (req.method !== 'tools/call') return fail(-32601, '未实现该方法');

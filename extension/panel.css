@@ -62,6 +62,8 @@ button:disabled{cursor:default}
 summary{color:var(--accent);font-size:14px;font-weight:600}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .wide{width:100%}
+#devStatus{margin-top:12px;padding:7px 10px;border:1px solid currentColor;border-radius:9px;font-size:12px;font-weight:600;overflow-wrap:anywhere;color:#855000;background:#fff4dc}
+@media (prefers-color-scheme:dark){#devStatus{color:#ffd38a;background:#332610}}
 #notice{font-size:13px;padding:9px 12px;background:var(--soft);color:var(--text);border-radius:9px;overflow-wrap:anywhere;position:sticky;top:4px;z-index:5}
 #notice.error{color:#852816;background:#ffe7db}
 #audit div{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}

@@ -1,4 +1,4 @@
-// Opaque origin. Only packaged, digest-pinned module source crosses this port.
+// Opaque origin. Only host-approved, packaged module source crosses this port.
 // Every invocation gets a disposable worker with no DOM, extension APIs or network.
 window.addEventListener('message', event => {
   if (event.source !== parent || event.ports.length !== 1) return;

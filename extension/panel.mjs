@@ -9,7 +9,7 @@ const el=(tag,text,cls)=>{
 const date=t=>new Date(t).toLocaleString('zh-CN',{hour12:false});
 const port=chrome.runtime.connect({name:'management'});
 const pending=new Map();
-let seq=0, state, found=[], signature='', timer, disconnected=false;
+let seq=0, state, found=[], signature='', profileSignature='', timer, disconnected=false;
 function notice(text,error=false) {
   find('notice').hidden=!text;
   find('notice').className=error?'error':'';
@@ -115,7 +115,8 @@ const views=new Map();
 function renderModules(){
   const items=new Map(found.map(x=>[x.id,x]));
   for(const mod of state.modules)items.set(mod.id,mod);
-  for(const id of state.errors)items.set(id,{id,error:'文件缺失或版本已改变，请先停用，再重新审核。',stale:true});
+  for(const id of state.errors)items.set(id,{id,error:state.development.includes(id)?
+    '开发模块加载失败，修复文件后点「重载」。':'文件缺失或版本已改变，请先停用，再重新审核。',stale:true});
   const previous=find('viewModule').value;
   find('viewModule').replaceChildren(...state.modules.map(m=>new Option(m.title,m.id)));
   if(state.modules.some(m=>m.id===previous))find('viewModule').value=previous;
@@ -128,6 +129,12 @@ function renderModules(){
     title.append(el('small',mod.id),el('h2',mod.title||'模块未加载'));
     head.append(title);card.append(head);
     if(mod.error)card.append(el('p',mod.error,'error'));
+    if(state.development.includes(mod.id)) {
+      const reload=el('button','重载','primary');
+      reload.title='重新读取模块文件，保留当前棋盘和会话';
+      action(reload,()=>change('reloadModule',{id:mod.id},mod.id+' 已重载'));
+      head.append(reload);
+    }
     if(!mod.error || mod.stale) {
       const btn=el('button',active?'停用':'启用',active?'':'primary');
       action(btn,async()=>{
@@ -165,6 +172,25 @@ function selectProfile(){
 }
 find('profiles').onchange=selectProfile;
 
+function selectDeveloper(){
+  const active=state.development.includes(find('devModule').value);
+  find('devPassword').value='';
+  find('devStart').hidden=active;
+  find('devStop').hidden=!active;
+}
+find('devModule').onchange=selectDeveloper;
+function developerControls(){
+  const ids=[...state.modules.map(m=>m.id),...state.errors];
+  const select=find('devModule'),previous=select.value;
+  select.replaceChildren(...ids.map(id=>new Option(id+(state.development.includes(id)?' · 开发中':''),id)));
+  if(ids.includes(previous))select.value=previous;
+  find('devStatus').hidden=!state.development.length;
+  find('devStatus').textContent='开发者模式 · 跳过 SHA 校验 · '+state.development.join('、');
+  find('devHint').textContent=!state.admin?'请先设置管理口令。':!ids.length?'请先启用一个模块。':'';
+  find('devControls').hidden=!state.admin || !ids.length;
+  selectDeveloper();
+}
+
 function paint(next) {
   state=next;
   const {session:s,credential:c}=state;
@@ -185,14 +211,23 @@ function paint(next) {
   if(c && !find('id').value)find('id').value=c.id;
   find('auto').disabled=!c?.persist;
   if(!c?.persist)find('auto').checked=false;
-  const sig=JSON.stringify([state.modules.map(m=>[m.id,m.tools]),state.profiles.map(p=>p.id),state.errors]);
+  const catalog=state.modules.map(m=>[m.id,m.title,m.tools]);
+  const sig=JSON.stringify([catalog,state.errors,state.admin,state.development]);
   if(signature!==sig) {
-    const selected=find('profiles').value;
     signature=sig;
     renderModules();
+    developerControls();
+  }
+  const revisions=JSON.stringify([catalog,state.profiles.map(p=>p.id)]);
+  if(profileSignature!==revisions) {
+    profileSignature=revisions;
+    const selected=find('profiles').value;
+    const denied=checked('allow',false);
     find('profiles').replaceChildren(...state.profiles.map(p=>new Option(p.project+' / '+p.name+' @'+p.revision,p.id)),new Option('新建配置',''));
     if(selected&&state.profiles.some(p=>p.id===selected))find('profiles').value=selected;
     selectProfile();
+    if(selected && selected===find('profiles').value)
+      for(const input of find('allow').querySelectorAll('input'))if(denied.includes(input.value))input.checked=false;
   }
   for(const mod of state.modules)display(views.get(mod.id),mod.display);
   find('audit').replaceChildren(...state.audit.map(a=>{
@@ -203,6 +238,7 @@ function paint(next) {
   }));
 }
 for(const tab of document.querySelectorAll('[data-tab]')) tab.onclick=()=>{
+  find('devPassword').value='';
   for(const node of document.querySelectorAll('main'))node.hidden=node.id!==tab.dataset.tab;
   for(const node of document.querySelectorAll('[data-tab]'))node.setAttribute('aria-pressed',String(node===tab));
   notice('');
@@ -214,8 +250,19 @@ action('unlock',async()=>{
   if(!state.credential)find('editor').open=true;
 });
 action('lock',async()=>{
+  find('devPassword').value='';
   find('key').value='';
   await change('lock');
+});
+action('devEnable',async()=>{
+  const id=find('devModule').value,password=find('devPassword').value;
+  find('devPassword').value='';
+  await change('development',{id,enabled:true,password},id+' 已开启开发者模式');
+});
+action('devDisable',async()=>{
+  const id=find('devModule').value;
+  if(!confirm('恢复 '+id+' 的 SHA 校验？版本不符时会卸载模块并撤销关联会话。'))return;
+  await change('development',{id,enabled:false},id+' 已恢复 SHA 校验');
 });
 action('saveKey',async()=>{
   if(state.credential && !confirm('替换凭据会移除旧密钥并撤销现有会话，继续？'))return;

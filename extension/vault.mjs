@@ -90,10 +90,11 @@ export function vault(store, now = Date.now) {
 }
 
 // Local management unlock, independent of the runtime key and session lifetime.
-export async function authenticate(store,password) {
+export async function authenticate(store,password,{existingOnly=false}={}) {
   requireThat(typeof password === 'string' && password.length >= 8 && password.length <= 256,
     '管理口令需要 8–256 个字符');
   const prior = await store.get('admin');
+  requireThat(!existingOnly || prior,'请先设置管理口令');
   const salt = prior?.salt ?? random(16);
   const material = await crypto.subtle.importKey('raw',utf8.encode(password),'PBKDF2',false,['deriveKey']);
   const auth = await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},
