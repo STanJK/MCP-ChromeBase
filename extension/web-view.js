@@ -12,21 +12,25 @@
     return e;
   };
   const style=make('style',`
-    :host{all:initial;box-sizing:border-box;display:block;z-index:1000;color-scheme:dark}
+    :host{all:initial;box-sizing:border-box;display:block;z-index:1000}
     *{box-sizing:border-box}
-    section{color:#eaf5ef;background:#102b29;border:1px solid #74928c66;border-radius:16px;
-      box-shadow:0 14px 40px #061e2026;font:14px/1.5 system-ui,sans-serif;max-height:82vh;overflow:auto}
-    header{display:flex;align-items:center;gap:4px;padding:10px 12px;cursor:move;touch-action:none}
-    strong{flex:1;color:#91dcba;font-size:11px;letter-spacing:2px}
-    button{font:18px system-ui;border:0;background:none;color:#b6d7cb;cursor:pointer;width:28px;height:28px}
-    button:hover{background:#ffffff20;border-radius:6px}
-    article{border-top:1px solid #ffffff17;padding:14px;overflow-wrap:anywhere}
-    b{font-size:1.1em} p{margin:4px 0;color:#bfd4cd;font-size:.94em}
+    section{color-scheme:light;--ink:#000;--subtle:color-mix(in srgb,var(--ink) 76%,var(--surface));
+      color:var(--ink);background:var(--surface);border:1px solid var(--ink);border-radius:16px;
+      box-shadow:0 12px 36px #0002;font:14px/1.5 system-ui,sans-serif;max-height:82vh;overflow:auto}
+    section[data-dark]{color-scheme:dark;--ink:#fff}
+    header{display:flex;align-items:center;gap:4px;padding:10px 12px;cursor:move;touch-action:none;user-select:none}
+    strong{flex:1;color:var(--subtle);font-size:11px;letter-spacing:2px}
+    button{font:18px system-ui;border:0;background:none;color:var(--subtle);cursor:pointer;width:28px;height:28px}
+    button:hover{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink);border-radius:6px}
+    article{border-top:1px solid color-mix(in srgb,var(--ink) 24%,var(--surface));padding:14px;overflow-wrap:anywhere}
+    b{font-size:1.1em} p{margin:4px 0;color:var(--subtle);font-size:.94em}
     .grid{display:grid;gap:4px;margin:12px 0}
-    span{display:grid;place-items:center;min-width:0;overflow:hidden;aspect-ratio:1.1;border:1px solid;
+    span{display:grid;place-items:center;min-width:0;overflow:hidden;aspect-ratio:1.1;
+      border:1px solid color-mix(in srgb,var(--ink) 48%,var(--surface));
       font:600 .94em monospace;border-radius:6px}
-    .b{background:#233f53;color:#a1d4fa}.r{background:#523736;color:#ffb5a6}
-    .hi{background:repeating-linear-gradient(130deg,#f8f1d1 0 5px,#ddd3ac 5px 9px);color:#1d3330;border-color:#fff1bf}
+    .b{background:#e5efff;color:#184e94}.r{background:#fce7e5;color:#952d29}
+    [data-dark] .b{background:#17293f;color:#a7d4ff}[data-dark] .r{background:#3b2021;color:#ffb8ad}
+    .grid .hi{background:repeating-linear-gradient(130deg,#f8f1d1 0 5px,#ddd3ac 5px 9px);color:#222}
     section.full{max-width:930px;margin:auto;max-height:94vh;font-size:clamp(15px,2vw,24px)}
   `);
   const box=make('section'),header=make('header'),body=make('div');
@@ -36,6 +40,36 @@
   box.append(header,body);
   shadow.append(style,box);
   let mode='right',lastMode='right',port,move,xy,raf,timer;
+  // Composite CSS colors only. The scratch pixel never contains page content.
+  const pixel=new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
+  let palette;
+  function syncTheme() {
+    const root=document.documentElement;
+    const main=document.querySelector('main #thread') || document.querySelector('main') || document.body;
+    const css=getComputedStyle(main);
+    const dark=root.classList.contains('dark') || root.dataset.theme==='dark' ||
+      (css.colorScheme==='dark' || (css.colorScheme==='normal' && !root.matches('.light,[data-theme="light"]') &&
+        matchMedia('(prefers-color-scheme: dark)').matches));
+    const token=css.getPropertyValue('--main-surface-primary').trim() || css.getPropertyValue('--bg-primary').trim();
+    const colors=[];
+    for(let node=main;node;node=node.parentElement) colors.unshift(getComputedStyle(node).backgroundColor);
+    const key=JSON.stringify([dark,token,colors]);
+    if(palette===key)return;
+    palette=key;
+    pixel.fillStyle=dark?'#212121':'#fff';
+    pixel.fillRect(0,0,1,1);
+    for(const color of [token,...colors]) {
+      if(!color || color==='rgba(0, 0, 0, 0)')continue;
+      pixel.fillStyle=color;
+      pixel.fillRect(0,0,1,1);
+    }
+    const rgb=pixel.getImageData(0,0,1,1).data.slice(0,3);
+    const [r,g,b]=Array.from(rgb,n=>n/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    const luminance=.2126*r+.7152*g+.0722*b;
+    box.style.setProperty('--surface','rgb('+rgb.join(',')+')');
+    box.toggleAttribute('data-dark',luminance<0.179);
+  }
+  const themeObserver=new MutationObserver(syncTheme);
   function position() {
     raf=0;
     if (location.pathname!==route) return dispose();
@@ -113,7 +147,10 @@
       if(msg.views)paint(msg.views);
     });
     port.onDisconnect.addListener(dispose);
-    timer=setInterval(schedule,900);
+    syncTheme();
+    for(const node of [document.documentElement,document.body])
+      themeObserver.observe(node,{attributes:true,attributeFilter:['class','style','data-theme']});
+    timer=setInterval(()=>{syncTheme();schedule();},900);
     addEventListener('resize',schedule);
     addEventListener('keydown',escape);
     addEventListener('pagehide',dispose);
@@ -121,7 +158,7 @@
   function dispose() {
     if(globalThis.chromeBaseDispose!==dispose)return;
     delete globalThis.chromeBaseDispose;
-    clearInterval(timer);cancelAnimationFrame(raf);host.remove();
+    themeObserver.disconnect();clearInterval(timer);cancelAnimationFrame(raf);host.remove();
     removeEventListener('resize',schedule);
     removeEventListener('keydown',escape);
     removeEventListener('pagehide',dispose);

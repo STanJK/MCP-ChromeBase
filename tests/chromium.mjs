@@ -51,7 +51,7 @@ const launch=async(expectTurn=0)=>{
   if(expectTurn) assert.equal(await waitForAdvance(sw),expectTurn);
   const page=await context.newPage();
   await context.route('https://chatgpt.com/**',route=>route.fulfill({contentType:'text/html',body:
-    '<html><body><main><div data-final-response style="width:550px">Fixture</div></main></body></html>'}));
+    '<html style="background:#000"><body><main><div data-final-response style="width:550px">Fixture</div></main></body></html>'}));
   page.on('pageerror',e=>console.log('UI error:',e.message));
   await page.goto('chrome-extension://'+new URL(sw.url()).host+'/panel.html');
   return {context,page,sw};
@@ -66,6 +66,14 @@ try{
   await page.getByRole('button',{name:'拉烟',exact:true}).click();
   await page.locator('.smoke').waitFor();
   assert.equal(await page.locator('.smoke').innerText(),'R02');
+  for (const scheme of ['dark','light']) {
+    await page.emulateMedia({colorScheme:scheme});
+    const preview=await page.locator('.view').evaluate(el=>{
+      const style=getComputedStyle(el);
+      return [style.backgroundColor,style.borderTopColor];
+    });
+    assert.deepEqual(preview,scheme==='dark'?['rgb(33, 33, 33)','rgb(255, 255, 255)']:['rgb(255, 255, 255)','rgb(0, 0, 0)']);
+  }
   console.log('Chrome sandbox, offscreen worker, state and board passed');
   const chat=await context.newPage();
   await chat.goto('https://chatgpt.com/c/local-fixture');
@@ -83,6 +91,34 @@ try{
   const card=chat.locator('body > div');
   await card.waitFor();
   assert.ok(await card.evaluate(node=>!node.shadowRoot && node.offsetWidth>0));
+  // Sample rendered pixels from the local fixture without opening the closed shadow root.
+  async function expectFrame(surface,ink) {
+    const png=await card.screenshot();
+    const {inside,edge}=await chat.evaluate(async data=>{
+      const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
+      const image=await createImageBitmap(new Blob([bytes],{type:'image/png'}));
+      const ctx=new OffscreenCanvas(image.width,image.height).getContext('2d');
+      ctx.drawImage(image,0,0);
+      const sample=y=>Array.from(ctx.getImageData(Math.floor(image.width/2),y,1,1).data.slice(0,3));
+      return {inside:sample(8),edge:[sample(0),sample(1)]};
+    },png.toString('base64'));
+    assert.deepEqual(inside,[surface,surface,surface]);
+    assert.ok(edge.some(pixel=>pixel.every(c=>c===ink)),JSON.stringify(edge));
+  }
+  await expectFrame(0,255);
+  await chat.evaluate(()=>document.documentElement.style.backgroundColor='#fff');
+  await expectFrame(255,0);
+  await chat.evaluate(()=>{
+    document.querySelector('main').style.backgroundColor='#212121';
+    document.body.classList.add('theme-changed');
+  });
+  await expectFrame(33,255);
+  await chat.evaluate(()=>{
+    document.querySelector('main').style.backgroundColor='transparent';
+    document.documentElement.style.cssText='--main-surface-primary: #f5f5f5';
+  });
+  await expectFrame(245,0);
+  console.log('Live theme, neutral frames and sidebar palettes passed');
   await chat.evaluate(()=>history.pushState(null,'','/c/other-fixture'));
   await card.waitFor({state:'detached'});
   console.log('Projection and conversation switch passed on a local page fixture');

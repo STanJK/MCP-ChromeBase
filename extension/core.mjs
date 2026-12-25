@@ -39,7 +39,7 @@ export function createHost(storage) {
     if (req.method === 'initialize') return {...base, result:{
       protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(req.params?.protocolVersion)
         ? req.params.protocolVersion : '2025-11-25',
-      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.3.0'}
+      capabilities:{tools:{}}, serverInfo:{name:'mcp-chromebase',version:'0.3.1'}
     }};
     if (req.method === 'tools/list') return {...base, result:{tools:list(allowed)}};
     if (req.method !== 'tools/call') return fail(-32601, '未实现该方法');
