@@ -125,9 +125,35 @@ export async function loadPackage(id,pin,execute=run) {
 
 export function safeView(display) {
   const string=(s,max=140)=>typeof s==='string'?s.slice(0,max):'';
-  return {title:string(display?.title),detail:string(display?.detail,320),
+  const view={title:string(display?.title),detail:string(display?.detail,320),
     columns:Math.max(1,Math.min(12,Number.isInteger(display?.columns)?display.columns:6)),
     cells:Array.isArray(display?.cells)?display.cells.slice(0,96).map(c=>({
       text:string(c?.text,16),tone:['r','b'].includes(c?.tone)?c.tone:'',highlight:c?.highlight===true
     })):[]};
+  // Optional typed board. Only bounded primitive values cross into the host renderer.
+  if(display?.kind==='armor-board'&&display.board&&typeof display.board==='object'){
+    const board={};
+    const bounded=(n,max,step=1)=>typeof n==='number'&&Number.isFinite(n)
+      ?Math.max(0,Math.min(max,Math.floor(n/step)*step)):0;
+    for(const team of ['r','b']){
+      const source=display.board[team],seen=new Set(),prefix=team.toUpperCase();
+      const slot=(u)=>{
+        if(!u||typeof u!=='object'||typeof u.id!=='string'||seen.has(u.id))return null;
+        const tank=new RegExp('^'+prefix+'0[1-6]$').test(u.id)&&u.kind==='tank';
+        const arv=u.id===prefix+'-ARV'&&u.kind==='arv';
+        if(!tank&&!arv)return null;
+        seen.add(u.id);
+        const hp=bounded(u.hp,arv?3:4),dead=u.dead===true||hp===0;
+        return {id:u.id,kind:arv?'arv':'tank',hp:dead?0:hp,
+          stars:arv?0:bounded(u.stars,2,.5),
+          statuses:['stun','fire','mobility'].filter(k=>Array.isArray(u.statuses)&&u.statuses.includes(k)),
+          smoke:arv?'spent':['ready','active','spent'].includes(u.smoke)?u.smoke:'spent',
+          medal:!arv&&u.medal===true,dead};
+      };
+      board[team]={front:Array.from({length:6},(_,i)=>slot(source?.front?.[i])),
+        rear:Array.from({length:2},(_,i)=>slot(source?.rear?.[i]))};
+    }
+    Object.assign(view,{kind:'armor-board',board});
+  }
+  return view;
 }

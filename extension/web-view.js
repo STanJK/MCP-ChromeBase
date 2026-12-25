@@ -39,7 +39,7 @@
   header.append(make('strong','CHROMEBASE'),minimize,expand,close);
   box.append(header,body);
   shadow.append(style,box);
-  let mode='right',lastMode='right',port,move,xy,raf,timer;
+  let mode='right',lastMode='right',port,move,xy,raf,timer,armorBoard=false;
   // Composite CSS colors only. The scratch pixel never contains page content.
   const pixel=new OffscreenCanvas(1,1).getContext('2d',{willReadFrequently:true});
   let palette;
@@ -95,7 +95,7 @@
       .filter(r=>r.width>=180 && r.width<0.85*w && r.left>=0 && r.right<=w);
     const edge=mode==='left'?Math.min(...bounds.map(r=>r.left)):w-Math.max(...bounds.map(r=>r.right));
     const gutter=Number.isFinite(edge) && edge>=310 && ['left','right'].includes(mode);
-    const width=Math.min(w-24, gutter?Math.min(400,edge-32):336);
+    const width=Math.min(w-24, gutter?Math.min(armorBoard?430:400,edge-(armorBoard?20:32)):armorBoard?430:336);
     const x=mode==='left'?16:w-width-16;
     const left=Math.max(6,Math.min(w-width-6,xy?.x??x));
     const top=Math.max(6,Math.min(h-box.offsetHeight-8,xy?.y??(gutter?(h-box.offsetHeight)/2:72)));
@@ -103,12 +103,15 @@
   }
   function schedule(){ if (!raf) raf=requestAnimationFrame(position); }
   function paint(views) {
+    armorBoard=views.some(({display:v})=>v.kind==='armor-board'&&v.board);
     body.replaceChildren();
     if (!views.length) body.append(make('article','请在扩展中启用模块'));
     for (const {title,display:v} of views) {
       const item=make('article');
       item.append(make('b',title),make('p',v.title));
-      if (v.cells.length) {
+      if(v.kind==='armor-board'&&v.board&&globalThis.ChromeBaseArmorView){
+        item.append(globalThis.ChromeBaseArmorView.render(v.board));
+      } else if (v.cells.length) {
         const grid=make('div',null,'grid');
         grid.style.gridTemplateColumns='repeat('+v.columns+',minmax(0,1fr))';
         for (const c of v.cells) grid.append(make('span',c.text,c.tone+(c.highlight?' hi':'')));

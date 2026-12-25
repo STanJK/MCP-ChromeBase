@@ -43,6 +43,7 @@ async function pin(tabId,position,moduleId) {
   const tab=await chrome.tabs.get(tabId);
   requireThat(tab.active && tab.url?.startsWith('https://chatgpt.com/'),'请切回 ChatGPT 网页，再从侧栏投放');
   unpin();
+  await chrome.scripting.executeScript({target:{tabId},world:'ISOLATED',files:['board-view.js']});
   const [frame]=await chrome.scripting.executeScript({target:{tabId},world:'ISOLATED',files:['web-view.js']});
   requireThat(frame?.documentId && frame.result===true,'无法挂载网页视图，请刷新页面');
   const port=chrome.tabs.connect(tabId,{name:'chromebase-view',documentId:frame.documentId});

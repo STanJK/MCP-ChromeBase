@@ -64,8 +64,10 @@ try{
   await page.getByRole('button',{name:'启用',exact:true}).click();
   await page.getByText('第 1 回合',{exact:false}).first().waitFor();
   await page.getByRole('button',{name:'拉烟',exact:true}).click();
-  await page.locator('.smoke').waitFor();
-  assert.equal(await page.locator('.smoke').innerText(),'R02');
+  await page.locator('.cb-unit[data-unit="R02"][data-smoke="active"]').waitFor();
+  assert.equal(await page.locator('.cb-armor-front .cb-unit').count(),12);
+  assert.equal(await page.locator('.cb-armor-rear .cb-unit').count(),4);
+  assert.equal(await page.locator('.cb-unit[data-unit="R01"] [data-status]').count(),3);
   for (const scheme of ['dark','light']) {
     await page.emulateMedia({colorScheme:scheme});
     const preview=await page.locator('.view').evaluate(el=>{
@@ -145,7 +147,7 @@ try{
   instance=await launch(3);
   console.log('Tool executed after browser restart before opening any panel');
   await instance.page.getByText(/第 3 回合/).first().waitFor();
-  assert.equal(await instance.page.locator('.smoke').count(),0);
+  assert.equal(await instance.page.locator('.cb-unit[data-unit="R02"][data-smoke="active"]').count(),0);
   await instance.page.click('#revoke');
   await instance.page.getByText(/REVOKED/).waitFor();
   await instance.context.close();

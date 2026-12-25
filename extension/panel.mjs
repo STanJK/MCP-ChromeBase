@@ -101,7 +101,9 @@ function controls(id, tool, update, report) {
 }
 function display(root,v) {
   root.replaceChildren(el('p',v.title));
-  if(v.cells.length){
+  if(v.kind==='armor-board'&&v.board&&globalThis.ChromeBaseArmorView){
+    root.append(globalThis.ChromeBaseArmorView.render(v.board));
+  }else if(v.cells.length){
     const grid=el('div',null,'slots');
     grid.style.gridTemplateColumns='repeat('+v.columns+',minmax(0,1fr))';
     for(const cell of v.cells)grid.append(el('span',cell.text,cell.tone+(cell.highlight?' smoke':'')));
