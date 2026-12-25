@@ -72,7 +72,7 @@ test('poll and command routing tokens are distinct, and only the original RPC re
   const data=JSON.parse(p.body);
   assert.equal(data.request_id,'req-0');
   assert.equal(data.resp_json.id,0);
-  assert.equal(data.resp_json.result.tools.length,4);
+  assert.equal(data.resp_json.result.tools.length,5);
   assert.equal(data.resp_headers['Content-Type'][0],'application/json');
   assert.doesNotMatch(p.body+JSON.stringify(c.reports),/redact-me|original-0|test-only-placeholder/);
 });

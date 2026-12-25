@@ -1,7 +1,8 @@
 // A fictional tabletop dice game. All probabilities below are game balance
 // constants, not real-world vehicle performance. The packaged module is self
 // contained because ChromeBase executes it in a disposable, isolated worker.
-const VERSION=2, SIDES=['r','b'], TYPES=['smoke','move','repair','tow','clear_wreck','attack'];
+const VERSION=3, SIDES=['r','b'], TYPES=['smoke','move','repair','resupply','tow','clear_wreck','attack'];
+const HISTORY_BUDGET=170000, REPLAY_BUDGET=65000;
 const other=t=>t==='r'?'b':'r';
 const upper=t=>t.toUpperCase();
 const frontSlots=t=>Array.from({length:6},(_,i)=>upper(t)+'0'+(i+1));
@@ -16,7 +17,8 @@ const alive=u=>present(u)&&u.hp>0&&!u.dead;
 const status=(u,k)=>u.statuses.includes(k);
 const front=u=>present(u)&&frontSlots(u.side).includes(u.slot);
 const rear=u=>present(u)&&!front(u);
-const mobile=u=>alive(u)&&!status(u,'mobility');
+const mobile=u=>alive(u)&&(u.kind==='arv'||!status(u,'mobility'));
+const towCapable=u=>alive(u)&&u.kind==='arv'&&!status(u,'tow_disabled');
 const shooter=u=>alive(u)&&u.kind==='tank'&&!status(u,'fire');
 const position=(s,id)=>s.units.find(u=>u.id===id);
 const at=(s,slot)=>s.units.find(u=>u.slot===slot);
@@ -25,7 +27,7 @@ const sideUnits=(s,t)=>s.units.filter(u=>u.side===t);
 const normalizeID=v=>typeof v==='string'&&v.length<=16?v.toUpperCase():'';
 const bound=(n,min,max)=>Math.max(min,Math.min(max,n));
 const roundOf=p=>Math.floor((p-1)/2)+1;
-const phaseSide=p=>p%2?'r':'b';
+const phaseSide=(p,first)=>p%2?first:other(first);
 const label=t=>t==='r'?'红方':'蓝方';
 const ok='Success';
 const err=(errors)=>({status:'Error',errors:Array.isArray(errors)?errors:[errors]});
@@ -38,10 +40,10 @@ export const RULES=Object.freeze({
 
 function newUnit(id,t,kind,slot){
   return {id,side:t,kind,slot,hp:kind==='arv'?3:4,dead:false,statuses:[],stars:0,
-    medal:false,smokeReady:kind==='tank',smokeUntil:0,forcedUntil:0,repairDue:0,tow:false};
+    medal:false,smokeReady:kind==='tank',smokeUntil:0,movingUntil:0,repairDue:0,resupplyDue:0,tow:false};
 }
 export function newGame(){
-  return {version:VERSION,phase:1,rng:0,units:SIDES.flatMap(t=>[
+  return {version:VERSION,phase:1,firstSide:'r',initiative:null,ended:false,rng:0,units:SIDES.flatMap(t=>[
     ...frontSlots(t).map(id=>newUnit(id,t,'tank',id)),
     newUnit(upper(t)+'-ARV',t,'arv',home(t))
   ]),support:{r:1,b:1},repairLost:{r:false,b:false},jobs:{r:null,b:null},
@@ -49,23 +51,46 @@ export function newGame(){
 }
 export const initial=newGame();
 // The old smoke-only sample was not a game. It never stored combat data.
-function game(snapshot){return snapshot?.version===VERSION?copy(snapshot):newGame();}
-function current(s){return phaseSide(s.phase);}
+function migrateFrame(old){
+  const s=copy(old);
+  Object.assign(s,{version:VERSION,firstSide:'r',initiative:null,ended:false});
+  delete s.history;
+  for(const u of s.units){
+    u.movingUntil=u.forcedUntil||0;delete u.forcedUntil;
+    u.resupplyDue=0;
+    if(u.kind==='arv')u.statuses=u.statuses.map(k=>k==='fire'?'repair_disabled':k==='mobility'?'tow_disabled':k);
+  }
+  return s;
+}
+function game(snapshot){
+  if(snapshot?.version===VERSION)return copy(snapshot);
+  if(snapshot?.version!==2)return newGame();
+  const s=migrateFrame(snapshot),old=snapshot.history||[];
+  s.history=old.map((frame,i)=>({before:pack(migrateFrame(frame)),result:copy(old[i+1]?.last??snapshot.last)}));
+  return s;
+}
+function current(s){return phaseSide(s.phase,s.firstSide);}
 function descriptor(s){return {phase:s.phase,turn:roundOf(s.phase),side:current(s),sideName:label(current(s))};}
 function combatReady(u){return shooter(u)&&front(u)&&!status(u,'stun')&&!u.tow;}
 function canTarget(s,u,team){
-  return alive(u)&&u.side!==team&&(front(u)||(u.kind==='tank'&&!s.repairLost[u.side]));
+  return alive(u)&&u.side!==team&&(front(u)||(u.kind==='tank'&&!s.repairLost[u.side])||(u.kind==='arv'&&!!s.jobs[u.side]));
 }
 function canRepair(s,t){
   const a=arv(s,t);
-  return !s.repairLost[t]&&!s.jobs[t]&&alive(a)&&a.slot===home(t)&&!status(a,'mobility');
+  return !s.repairLost[t]&&!s.jobs[t]&&alive(a)&&a.slot===home(t)&&!status(a,'repair_disabled')&&!status(a,'stun')&&!a.repairDue;
 }
-function damaged(u){return u.hp<hpMax(u)||status(u,'fire')||status(u,'mobility')||!u.smokeReady;}
+function damaged(u){return u.hp<hpMax(u)||status(u,'fire')||status(u,'mobility')||status(u,'repair_disabled')||status(u,'tow_disabled');}
+function working(s,t){
+  const a=arv(s,t),u=at(s,repair(t));
+  return s.jobs[t]?'tow':a?.repairDue||u?.repairDue?'repair':u?.resupplyDue?'resupply':'idle';
+}
+function damageKind(u,k){return u.kind==='arv'?(k==='fire'?'repair_disabled':k==='mobility'?'tow_disabled':k):k;}
+const statusLabels={stun:'震慑',fire:'火力损坏',mobility:'动力损坏',repair_disabled:'维修能力损坏',tow_disabled:'拖曳能力损坏'};
 function event(events,type,fields={}){events.push({type,...fields});}
 function fail(message){return {message};}
 
 function validatePlan(s,raw){
-  if(s.winner)return {errors:[fail('游戏已结束，可使用 Turn Back 回退。')]};
+  if(s.ended||s.winner)return {errors:[fail('游戏已结束，可使用 Round Start 开新局。')]};
   if(!Array.isArray(raw)||raw.length>28)return {errors:[fail('actions 必须是数组，最多 28 条。')]};
   const team=current(s),items=[],errors=[],seen=new Set(),work=new Set();
   for(let i=0;i<raw.length;i++){
@@ -78,7 +103,7 @@ function validatePlan(s,raw){
     if(u.tow){reject('单位正在被拖曳。');continue;}
     if(seen.has(id+':'+type)){reject('同一单位不能重复提交相同操作。');continue;}
     seen.add(id+':'+type);
-    if(['move','repair','tow','clear_wreck'].includes(type)){
+    if(['move','repair','resupply','tow','clear_wreck'].includes(type)){
       // One work action, except moving into position then performing a tow or
       // explicitly requesting repair in that slot is legal.
       const key=id+':'+(type==='move'?'move':'work');
@@ -97,7 +122,7 @@ function validatePlan(s,raw){
   for(const a of byType('smoke')){
     const u=position(sim,a.unit);
     if(u.kind!=='tank'||!u.smokeReady)reject(a,'没有可用烟幕。');
-    else u.smokeReady=false;
+    else {u.smokeReady=false;u.smokeUntil=sim.phase+2;}
   }
   // Resolve simultaneous moves: reserve unique destinations and release all
   // moving origins first. This permits swaps, but not entering a wreck slot.
@@ -112,16 +137,21 @@ function validatePlan(s,raw){
     destinations.add(a.slot);
   }
   if(errors.length)return {errors};
-  for(const a of moves)position(sim,a.unit).slot=null;
+  for(const a of moves){const u=position(sim,a.unit);u.slot=null;u.repairDue=0;u.resupplyDue=0;}
   for(const a of moves)position(sim,a.unit).slot=a.slot;
-  for(const a of byType('repair')){
+  for(const a of items.filter(a=>['repair','resupply'].includes(a.action))){
     const u=position(sim,a.unit);
-    if(u.kind!=='tank'||u.slot!==repair(team)||!canRepair(sim,team))reject(a,'维修需要坦克及可用 ARV 均在己方维修区。');
-    else if(!damaged(u))reject(a,'车辆不需要维修或补充烟幕。');
+    if(u.kind==='arv'){
+      if(a.action!=='repair'||u.slot!==home(team)||!damaged(u)||sim.jobs[team])reject(a,'ARV 自修需要回到己方掩蔽位且没有拖曳任务。');
+      continue;
+    }
+    if(u.slot!==repair(team)||!canRepair(sim,team)||damaged(arv(sim,team)))reject(a,'维修或补给需要坦克及可用 ARV 均在维修区，ARV 不得正在自修。');
+    else if(a.action==='repair'&&!damaged(u))reject(a,'车辆不需要维修；补烟请使用 resupply。');
+    else if(a.action==='resupply'&&(damaged(u)||u.repairDue||u.smokeReady||u.smokeUntil>sim.phase))reject(a,'补给要求车辆已修好且烟幕已耗尽。');
   }
   for(const a of items.filter(a=>['tow','clear_wreck'].includes(a.action))){
     const u=position(sim,a.unit),v=position(sim,a.target),t=team;
-    if(u.kind!=='arv'||!mobile(u)||sim.jobs[t]||sim.repairLost[t]){reject(a,'需要可用且未执行其它拖曳工作的 ARV。');continue;}
+    if(!towCapable(u)||sim.jobs[t]||sim.repairLost[t]||u.repairDue){reject(a,'需要可用且未执行其它拖曳工作的 ARV。');continue;}
     if(!present(v)||v.side!==t||v.kind!=='tank'||!front(v)){reject(a,'目标必须是己方前线战斗车辆。');continue;}
     if(a.action==='clear_wreck'){
       if(!v.dead){reject(a,'清理残骸只能用于已退出战斗的车辆。');continue;}
@@ -134,7 +164,7 @@ function validatePlan(s,raw){
     sim.jobs[t]={kind:a.action,target:v.id};
     v.tow=true;
   }
-  if(byType('repair').length&&sim.jobs[team])errors.push(fail('ARV 正在拖曳，本批次不能同时执行维修。'));
+  if(items.some(a=>['repair','resupply'].includes(a.action))&&sim.jobs[team])errors.push(fail('ARV 正在拖曳，本批次不能同时执行维修或补给。'));
   // A pending tow job reserves the two rear bays until it returns.
   if(s.jobs[team]?.kind==='tow'&&moves.some(a=>[home(team),repair(team)].includes(a.slot)))errors.push(fail('拖救正在进行，维修位已为拖救返回预留。'));
   for(const a of byType('attack')){
@@ -160,7 +190,7 @@ function roll(s,record,name,sides,mod=0){
   return value;
 }
 function destroy(u){
-  u.hp=0;u.dead=true;u.statuses=[];u.smokeUntil=0;u.repairDue=0;
+  u.hp=0;u.dead=true;u.statuses=[];u.smokeUntil=0;u.movingUntil=0;u.repairDue=0;u.resupplyDue=0;
 }
 function award(u,n){
   u.stars=Math.min(RULES.maxStars,u.stars+n);
@@ -189,9 +219,9 @@ function shot(s,a,events,moved,shootingStars){
   if(!alive(v)){r.result='目标已退出战斗，本次射击不转移目标';events.push(r);return;}
   const stars=shootingStars[u.id]??u.stars;
   const special=u.side==='r'&&roll(s,r,'特殊弹种',4)===4?1:0;
-  let probability=(moved.has(u.id)||u.forcedUntil===s.phase?RULES.movingHit:RULES.hit)+Math.floor(stars)*RULES.starBonus;
+  let probability=(moved.has(u.id)||u.movingUntil>=s.phase?RULES.movingHit:RULES.hit)+Math.floor(stars)*RULES.starBonus;
   if(v.smokeUntil>s.phase)probability*=RULES.smokeMultiplier;
-  if(rear(v))probability*=RULES.repairMultiplier;
+  if(rear(v)&&v.kind==='tank')probability*=RULES.repairMultiplier;
   probability=bound(Math.round(probability),0,100);r.hitChance=probability;
   if(roll(s,r,'命中',100)>probability){r.result='未命中';events.push(r);return;}
   // Abstract unit-class zone rules from the agreed dice table.
@@ -206,7 +236,7 @@ function shot(s,a,events,moved,shootingStars){
   if(pen<=0){r.penetration='failed';r.result='修正后无效，未穿透且不扣HP';events.push(r);return;}
   if(pen<RULES.penetration){r.penetration='failed';chip(s,r,v,u);events.push(r);return;}
   r.penetration='success';
-  const rearMod=rear(v)?-1:0;
+  const rearMod=rear(v)&&v.kind==='tank'?-1:0;
   const critical=roll(s,r,'Critical',6,penalty+rearMod);
   if(critical>=RULES.critical){
     destroy(v);award(u,1);r.result='Critical：退出战斗';events.push(r);return;
@@ -215,10 +245,10 @@ function shot(s,a,events,moved,shootingStars){
   if(after<=0){r.penetration='failed';r.result='修正后无后效，未穿透且不扣HP';events.push(r);return;}
   health(v);
   if(v.dead||after>=5){destroy(v);award(u,1);r.result='穿透，HP -1，退出战斗';events.push(r);return;}
-  const k=after<=2?'stun':(roll(s,r,'损坏类型',2)===1?'fire':'mobility');
+  const k=damageKind(v,after<=2?'stun':(roll(s,r,'损坏类型',2)===1?'fire':'mobility'));
   const newly=applyStatus(v,k);
   if(newly)award(u,.5);
-  r.result='穿透，HP -1，'+({stun:'震慑',fire:'火力损坏',mobility:'动力损坏'}[k])+(newly?'':'（已有状态）');
+  r.result='穿透，HP -1，'+statusLabels[k]+(newly?'':'（已有状态）');
   events.push(r);
 }
 function air(s,team,events){
@@ -227,14 +257,14 @@ function air(s,team,events){
   for(const target of sideUnits(s,other(team)).filter(u=>alive(u)&&front(u))){
     const r={type:'clu',target:target.id,dice:[],result:''};
     const avoid=mobile(target);
-    if(avoid)target.forcedUntil=s.phase+1;
+    if(avoid)target.movingUntil=Math.max(target.movingUntil,s.phase+1);
     r.hitChance=avoid?RULES.supportMobile:RULES.supportImmobile;
     if(roll(s,r,'CLU命中',100)>r.hitChance){r.result=avoid?'避险成功，下一轮移动命中修正':'未命中';events.push(r);continue;}
     const after=roll(s,r,'CLU后效',9);
     if(after>=7){destroy(target);r.result='退出战斗';}
     else{
-      const k=after<=3?'stun':roll(s,r,'损坏类型',2)===1?'fire':'mobility';
-      applyStatus(target,k);r.result=({stun:'震慑',fire:'火力损坏',mobility:'动力损坏'}[k]);
+      const k=damageKind(target,after<=3?'stun':roll(s,r,'损坏类型',2)===1?'fire':'mobility');
+      applyStatus(target,k);r.result=statusLabels[k];
     }
     events.push(r);
   }
@@ -250,36 +280,64 @@ function collapse(s,t,events){
   event(events,'repair_lost',{side:t});
   const u=at(s,repair(t));
   if(!u)return;
-  u.repairDue=0;
+  u.repairDue=0;u.resupplyDue=0;
   if(!mobile(u)||!frontSlots(t).some(slot=>!at(s,slot))){
     destroy(u);u.slot=null;event(events,'abandoned',{unit:u.id,reason:'维修区失效且无法返回前线'});
   }else event(events,'evacuate_pending',{unit:u.id});
+}
+function startWork(s,t,events,requestSupply=false){
+  const a=arv(s,t),u=at(s,repair(t));
+  if(!alive(a)||s.repairLost[t])return;
+  if(s.jobs[t]||a.slot!==home(t)){
+    if(alive(u)){u.repairDue=0;u.resupplyDue=0;}
+    return;
+  }
+  if(damaged(a)&&!status(a,'stun')&&!a.repairDue){
+    a.repairDue=s.phase+2;event(events,'repair_started',{unit:a.id,due:a.repairDue});
+  }
+  if(!canRepair(s,t)){
+    if(alive(u)){u.repairDue=0;u.resupplyDue=0;}
+    return;
+  }
+  if(!alive(u)||u.repairDue||u.resupplyDue)return;
+  if(damaged(u)){
+    u.repairDue=s.phase+2;event(events,'repair_started',{unit:u.id,due:u.repairDue});
+  }else if(requestSupply&&!u.smokeReady&&u.smokeUntil<=s.phase){
+    u.resupplyDue=s.phase+2;event(events,'resupply_started',{unit:u.id,due:u.resupplyDue});
+  }
 }
 function recover(s,t,events){
   const a=arv(s,t),j=s.jobs[t];
   if(j&&j.due<=s.phase){
     const v=position(s,j.target);
-    if(!mobile(a)||!present(v)||(j.kind==='tow'&&(!alive(v)||at(s,repair(t))||at(s,home(t)))))cancelJob(s,t,events);
+    if(!towCapable(a)||!present(v)||(j.kind==='tow'&&(!alive(v)||at(s,repair(t))||at(s,home(t)))))cancelJob(s,t,events);
     else{
       v.tow=false;s.jobs[t]=null;
       if(j.kind==='clear_wreck'){v.slot=null;event(events,'wreck_cleared',{unit:v.id,arv:a.id});}
       else{a.slot=home(t);v.slot=repair(t);event(events,'tow_completed',{unit:v.id,arv:a.id});}
     }
   }
+  if(alive(a)&&a.repairDue&&a.repairDue<=s.phase&&a.slot===home(t)&&!s.jobs[t]){
+    a.hp=hpMax(a);a.statuses=[];a.repairDue=0;event(events,'repaired',{unit:a.id});
+  }
   const u=at(s,repair(t));
   if(s.repairLost[t]&&u){
     const slot=frontSlots(t).find(x=>!at(s,x));
-    if(mobile(u)&&slot){u.slot=slot;u.repairDue=0;event(events,'evacuated',{unit:u.id,slot});}
+    if(mobile(u)&&slot){u.slot=slot;u.repairDue=0;u.resupplyDue=0;u.movingUntil=s.phase;event(events,'evacuated',{unit:u.id,slot});}
     else{destroy(u);u.slot=null;event(events,'abandoned',{unit:u.id,reason:'维修区失效，无法返回前线'});}
-  }else if(alive(u)&&u.repairDue&&u.repairDue<=s.phase&&canRepair(s,t)){
-    u.hp=hpMax(u);u.statuses=[];u.smokeReady=true;u.smokeUntil=0;u.repairDue=0;
-    event(events,'repaired',{unit:u.id});
+  }else if(alive(u)){
+    if(u.repairDue&&u.repairDue<=s.phase){
+      if(canRepair(s,t)){u.hp=hpMax(u);u.statuses=[];event(events,'repaired',{unit:u.id});}
+      else event(events,'repair_interrupted',{unit:u.id});
+      u.repairDue=0;
+    }
+    if(u.resupplyDue&&u.resupplyDue<=s.phase){
+      if(canRepair(s,t)&&!damaged(u)){u.smokeReady=true;event(events,'resupplied',{unit:u.id});}
+      else event(events,'resupply_interrupted',{unit:u.id});
+      u.resupplyDue=0;
+    }
   }
-  // Newly towed units have arrived; begin a separate repair cycle.
-  const now=at(s,repair(t));
-  if(alive(now)&&canRepair(s,t)&&damaged(now)&&!now.repairDue){
-    now.repairDue=s.phase+2;event(events,'repair_started',{unit:now.id,due:now.repairDue});
-  }
+  startWork(s,t,events);
 }
 function afterStart(s,events){
   const team=current(s);
@@ -289,23 +347,38 @@ function afterStart(s,events){
   recover(s,team,events);
 }
 function victory(s){
-  const capable=t=>sideUnits(s,t).some(u=>shooter(u)||(alive(u)&&u.kind==='tank'&&u.slot===repair(t)&&canRepair(s,t)));
+  const capable=t=>sideUnits(s,t).some(u=>shooter(u)||(alive(u)&&u.kind==='tank'&&u.slot===repair(t)&&!s.repairLost[t]&&alive(arv(s,t))));
   const r=capable('r'),b=capable('b');
   s.winner=r&&b?null:r?'r':b?'b':'draw';
 }
-function snapshot(s){
-  const {history,...data}=s;return copy(data);
+// Compact, lossless rollback frames; RNG is never exported by the replay API.
+const unitFields=['slot','hp','dead','statuses','stars','medal','smokeReady','smokeUntil','movingUntil','repairDue','resupplyDue','tow'];
+function pack(s){
+  const {history,last,units,...rest}=s;
+  return {...copy(rest),units:units.map(u=>unitFields.map(k=>copy(u[k])))};
 }
-function saveHistory(s){
-  s.history.push(snapshot(s));
-  while(s.history.length>40||JSON.stringify(s.history).length>145000)s.history.shift();
+function unpack(frame){
+  const s=copy(frame);
+  s.units=s.units.map((values,i)=>{
+    const id=ids[i],side=id[0].toLowerCase(),kind=id.endsWith('ARV')?'arv':'tank';
+    return {id,side,kind,...Object.fromEntries(unitFields.map((k,j)=>[k,values[j]]))};
+  });
+  return s;
+}
+function publicFrame(s){
+  return {...descriptor(s),board:board(s),jobs:copy(s.jobs),winner:s.winner};
 }
 export function nextTurn(s){
-  if(s.winner)return err('游戏已结束。');
+  const candidate=copy(s),result=resolveTurn(candidate);
+  if(result.status===ok)Object.assign(s,candidate);
+  return result;
+}
+function resolveTurn(s){
+  if(s.ended||s.winner)return err('游戏已结束。');
   const validation=validatePlan(s,s.pending);
   if(validation.errors)return err(validation.errors);
   if(s.pendingSupport&&s.support[current(s)]!==1)return err('支援已用完。');
-  seed(s);saveHistory(s);
+  seed(s);const frame=pack(s);
   const team=current(s),before=descriptor(s),events=[],moved=new Set(),
     shootingStars=Object.fromEntries(sideUnits(s,team).map(u=>[u.id,u.stars]));
   const plan=validation.items,byType=type=>plan.filter(a=>a.action===type);
@@ -313,53 +386,55 @@ export function nextTurn(s){
     const u=position(s,a.unit);u.smokeReady=false;u.smokeUntil=s.phase+2;event(events,'smoke',{unit:u.id,until:u.smokeUntil});
   }
   const moves=byType('move');
-  for(const a of moves){const u=position(s,a.unit);u.slot=null;u.repairDue=0;}
-  for(const a of moves){position(s,a.unit).slot=a.slot;moved.add(a.unit);event(events,'move',{unit:a.unit,slot:a.slot});}
+  for(const a of moves){const u=position(s,a.unit);u.slot=null;u.repairDue=0;u.resupplyDue=0;}
+  for(const a of moves){const u=position(s,a.unit);u.slot=a.slot;u.movingUntil=s.phase+2;moved.add(a.unit);event(events,'move',{unit:a.unit,slot:a.slot});}
   for(const a of plan.filter(a=>['tow','clear_wreck'].includes(a.action))){
     s.jobs[team]={kind:a.action,target:a.target,due:s.phase+2};
     position(s,a.target).tow=true;
     event(events,'tow_started',{unit:a.unit,target:a.target,kind:a.action,due:s.phase+2});
   }
-  const bay=at(s,repair(team));
-  if(alive(bay)&&!canRepair(s,team))bay.repairDue=0;
-  if(alive(bay)&&canRepair(s,team)&&damaged(bay)&&!bay.repairDue){
-    bay.repairDue=s.phase+2;event(events,'repair_started',{unit:bay.id,due:bay.repairDue});
-  }
+  startWork(s,team,events,byType('resupply').length>0);
   for(const a of byType('attack').sort((a,b)=>a.unit.localeCompare(b.unit)))shot(s,a,events,moved,shootingStars);
   if(s.pendingSupport)air(s,team,events);
   for(const t of SIDES){
     collapse(s,t,events);
-    const j=s.jobs[t];if(j&&!mobile(arv(s,t)))cancelJob(s,t,events);
+    const j=s.jobs[t];if(j&&!towCapable(arv(s,t)))cancelJob(s,t,events);
   }
   for(const u of sideUnits(s,team)){
     if(status(u,'stun')){u.statuses=u.statuses.filter(x=>x!=='stun');event(events,'stun_expired',{unit:u.id});}
-    if(u.forcedUntil===s.phase)u.forcedUntil=0;
+    if(u.movingUntil&&u.movingUntil<=s.phase){u.movingUntil=0;event(events,'moving_expired',{unit:u.id});}
   }
   s.pending=[];s.pendingSupport=false;s.phase++;
   afterStart(s,events);victory(s);
   const result={status:ok,resolved:before,next:descriptor(s),events,winner:s.winner};
-  s.last=copy(result);return result;
+  s.last=copy(result);s.history.push({before:frame,result:copy(result)});
+  if(JSON.stringify(s.history).length>HISTORY_BUDGET)return err('本局复盘记录已达容量上限，请使用 Round End 导出；本次结算未保存。');
+  return result;
 }
 function back(s){
   if(!s.history.length)return err('已到达最早可回退的回合。');
+  if(s.ended)return err('本局已归档，请开始新局。');
   const previous=s.history.pop(),history=s.history;
-  const result={...previous,history};
+  const result={...unpack(previous.before),history,last:history.at(-1)?.result??null};
   return {snapshot:result,value:{status:ok,...descriptor(result),pending:copy(result.pending),pendingSupport:result.pendingSupport,winner:result.winner,backCount:history.length}};
 }
 
-function projectedUnit(u,p){
-  return u?{id:u.id,kind:u.kind,hp:u.hp,stars:u.stars,statuses:u.statuses,
-    smoke:u.smokeUntil>p?'active':u.smokeReady?'ready':'spent',medal:u.medal,dead:u.dead,tow:u.tow}:null;
+function projectedUnit(u,s){
+  if(!u)return null;
+  const p=s.phase;
+  return {id:u.id,kind:u.kind,hp:u.hp,stars:u.stars,statuses:[...u.statuses,...(u.movingUntil>=p&&!u.dead?['moving']:[])],
+    smoke:u.smokeUntil>p?'active':u.smokeReady?'ready':'spent',medal:u.medal,dead:u.dead,tow:u.tow,
+    work:u.kind==='arv'?working(s,u.side):u.resupplyDue?'resupply':u.repairDue?'repair':null};
 }
 function board(s){
-  return Object.fromEntries(SIDES.map(t=>[t,{front:frontSlots(t).map(slot=>projectedUnit(at(s,slot),s.phase)),
-    rear:[home(t),repair(t)].map(slot=>projectedUnit(at(s,slot),s.phase)),repairLost:s.repairLost[t],support:s.support[t]}]));
+  return Object.fromEntries(SIDES.map(t=>[t,{front:frontSlots(t).map(slot=>projectedUnit(at(s,slot),s)),
+    rear:[home(t),repair(t)].map(slot=>projectedUnit(at(s,slot),s)),repairLost:s.repairLost[t],support:s.support[t]}]));
 }
 function publicState(s){
-  return {status:ok,...descriptor(s),board:board(s),units:s.units.map(u=>({...projectedUnit(u,s.phase),side:u.side,slot:u.slot,
-    forced:u.forcedUntil===s.phase,repairDue:u.repairDue,available:alive(u)&&u.side===current(s)&&!status(u,'stun')&&!u.tow&&!(u.kind==='arv'&&s.jobs[u.side])})),
+  return {status:ok,...descriptor(s),board:board(s),units:s.units.map(u=>({...projectedUnit(u,s),side:u.side,slot:u.slot,
+    forced:u.movingUntil>=s.phase,repairDue:u.repairDue,resupplyDue:u.resupplyDue,available:alive(u)&&u.side===current(s)&&!status(u,'stun')&&!u.tow&&!(u.kind==='arv'&&s.jobs[u.side])})),
     support:copy(s.support),jobs:copy(s.jobs),pending:copy(s.pending),pendingSupport:s.pendingSupport,winner:s.winner,
-    backCount:s.history.length,last:s.last};
+    firstSide:s.firstSide,initiative:s.initiative,ended:s.ended,backCount:s.history.length,last:s.last};
 }
 const empty={type:'object',properties:{},additionalProperties:false};
 const actionSchema={type:'object',properties:{unit:{type:'string',maxLength:16,description:'单位 ID，如 R01、R-ARV'},
@@ -367,13 +442,15 @@ const actionSchema={type:'object',properties:{unit:{type:'string',maxLength:16,d
   slot:{type:'string',maxLength:16,description:'己方前线格 R01-R06 或 R-HOME（ARV）、R-REPAIR（坦克），蓝方用 B 前缀'}},
   required:['unit','action'],additionalProperties:false};
 export const tools=[
-  {name:'unit_action',label:'UnitAction',description:'批量提交当前半回合完整命令草稿；再次调用覆盖，空数组清除。只校验，不投骰。move 可与 smoke、attack 或 repair/tow 配合。返回 Success 或详细错误。',
-    inputSchema:{type:'object',properties:{actions:{type:'array',items:actionSchema,maxItems:28}},required:['actions'],additionalProperties:false},
+  {name:'unit_action',label:'UnitAction',description:'批量提交完整命令；再次调用覆盖，空数组清除。turnEnd=true 则校验后直接结算并返回逐骰结果（已暂存支援仍结算）；默认仅暂存。repair 与 resupply 互斥。',
+    inputSchema:{type:'object',properties:{actions:{type:'array',items:actionSchema,maxItems:28},turnEnd:{type:'boolean',description:'校验通过后直接结算当前半回合'}},required:['actions'],additionalProperties:false},
     example:{actions:[{unit:'R02',action:'smoke'}]},
     run(args,state){
-      if(!exact(args,['actions']))return err('只接受 actions 数组。');
+      if(!exact(args,['actions','turnEnd'])||('turnEnd' in args&&typeof args.turnEnd!=='boolean'))return err('只接受 actions 数组及可选布尔值 turnEnd。');
       const s=game(state.read()),v=validatePlan(s,args.actions);if(v.errors)return err(v.errors);
-      s.pending=v.items;state.write(s);return ok;
+      s.pending=v.items;
+      if(args.turnEnd){const result=nextTurn(s);if(result.status===ok)state.write(s);return result;}
+      state.write(s);return ok;
     }},
   {name:'turn',label:'Turn',description:'Next 结算当前半回合，返回全部投骰与判定结果；Back 回退一整个已结算的半回合，并恢复随机数、状态与草稿。',
     inputSchema:{type:'object',properties:{action:{type:'string',enum:['Next','Back']}},required:['action'],additionalProperties:false},example:{action:'Next'},
@@ -387,11 +464,37 @@ export const tools=[
     inputSchema:{type:'object',properties:{support:{type:'string',enum:['clu','cancel']}},required:['support'],additionalProperties:false},example:{support:'clu'},
     run(args,state){
       if(!exact(args,['support'])||!['clu','cancel'].includes(args.support))return err('请选择 clu 或 cancel。');
-      const s=game(state.read());if(s.winner)return err('游戏已结束。');
+      const s=game(state.read());if(s.ended||s.winner)return err('游戏已结束。');
       if(args.support==='clu'&&s.support[current(s)]!==1)return err('当前阵营已用完 CLU。');
       s.pendingSupport=args.support==='clu';state.write(s);return ok;
     }},
-  {name:'state',label:'State',readOnly:true,description:'只读查询正式棋盘、当前阵营、单位资格、草稿、维修拖曳、支援余量与上一轮投骰；不暴露随机数内部状态。',
+  {name:'round',label:'Round',description:'Start 开新局，firstSide=red/blue/roll；进行中需 force=true。End 结束本局，includeTimeline=true 返回复盘（较长时以 offset 分页），默认返回 Success。',
+    inputSchema:{type:'object',properties:{action:{type:'string',enum:['Start','End']},firstSide:{type:'string',enum:['red','blue','roll']},force:{type:'boolean'},includeTimeline:{type:'boolean'},offset:{type:'integer',minimum:0}},required:['action'],additionalProperties:false},
+    example:{action:'Start',firstSide:'roll'},
+    run(args,state){
+      if(!exact(args,['action','firstSide','force','includeTimeline','offset']))return err('未知参数。');
+      const s=game(state.read());
+      if(args.action==='Start'){
+        if(!exact(args,['action','firstSide','force'])||('firstSide' in args&&!['red','blue','roll'].includes(args.firstSide))||('force' in args&&typeof args.force!=='boolean'))return err('Start 参数错误。');
+        if(!s.ended&&!s.winner&&(s.phase>1||s.pending.length||s.pendingSupport)&&!args.force)return err('当前局尚未结束，请先 Round End 导出，或明确 force=true。');
+        const fresh=newGame(),choice=args.firstSide??'red';
+        if(choice==='roll'){seed(fresh);const point=die(fresh,2);fresh.firstSide=point===1?'r':'b';fresh.initiative={die:'D2',point};}
+        else fresh.firstSide=choice==='blue'?'b':'r';
+        state.write(fresh);return {status:ok,...descriptor(fresh),firstSide:fresh.firstSide,initiative:fresh.initiative};
+      }
+      if(args.action!=='End'||!exact(args,['action','includeTimeline','offset'])||('includeTimeline' in args&&typeof args.includeTimeline!=='boolean')||('offset' in args&&(!args.includeTimeline||!Number.isInteger(args.offset)||args.offset<0||args.offset>s.history.length)))return err('End 参数错误。');
+      s.ended=true;s.pending=[];s.pendingSupport=false;
+      if(!args.includeTimeline){state.write(s);return ok;}
+      const offset=args.offset??0,entries=[];
+      const result={status:ok,winner:s.winner,firstSide:s.firstSide,initiative:s.initiative,completeFromPhase:s.history[0]?.before.phase??s.phase,total:s.history.length,offset,nextOffset:null,entries,final:publicFrame(s)};
+      for(let i=offset;i<s.history.length;i++){
+        const entry=s.history[i],before=unpack(entry.before);
+        entries.push({before:publicFrame(before),actions:copy(before.pending),support:before.pendingSupport,result:copy(entry.result)});
+        if(JSON.stringify(result).length>REPLAY_BUDGET){entries.pop();result.nextOffset=i;break;}
+      }
+      state.write(s);return result;
+    }},
+  {name:'state',label:'State',readOnly:true,description:'只读查询棋盘、当前阵营、单位资格、草稿、维修/补给/拖曳、支援余量与上一轮投骰；不暴露随机数内部状态。',
     inputSchema:empty,run(args,state){if(!exact(args,[]))return err('无需参数。');return publicState(game(state.read()));}}
 ];
 
@@ -399,6 +502,6 @@ export function view(snapshot){
   const s=game(snapshot),b=board(s),d=descriptor(s);
   return {title:'第 '+d.turn+' 回合 · '+d.sideName,kind:'armor-board',board:b,columns:6,
     cells:SIDES.flatMap(t=>b[t].front.map((u,i)=>({text:u?.id||frontSlots(t)[i],tone:t,highlight:u?.smoke==='active'}))),
-    detail:s.winner?'游戏结束 · '+(s.winner==='draw'?'平局':label(s.winner)+'获胜'):
+    detail:s.winner?'游戏结束 · '+(s.winner==='draw'?'平局':label(s.winner)+'获胜'):s.ended?'本局已结束':
       '待执行 '+s.pending.length+' 条'+(s.pendingSupport?' · CLU 待命':'')};
 }

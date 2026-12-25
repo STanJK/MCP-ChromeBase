@@ -135,8 +135,8 @@
     <path d="M146 -45 H157 V-39 H146Z M146 39 H157 V45 H146Z" fill="#68795e" stroke="#4d6044" stroke-width=".65"/>
     <path d="M229 -43 L237 -37 M229 43 L237 37" stroke="#4c5e43" stroke-width="1.4"/>`;
   }
-  const colors={stun:'#f0a13b',mobility:'#a986ee',fire:'#ef646a'};
-  const labels={stun:'震慑',mobility:'动力损坏',fire:'火力损坏'};
+  const colors={stun:'#f0a13b',mobility:'#a986ee',fire:'#ef646a',moving:'#9dd5ff',repair_disabled:'#ef646a',tow_disabled:'#a986ee'};
+  const labels={stun:'震慑',mobility:'动力损坏',fire:'火力损坏',moving:'移动中',repair_disabled:'维修能力损坏',tow_disabled:'拖曳能力损坏'};
   const star='M0 -10 L3 -3 L10 -3 L4.6 2 L6.4 10 L0 5.6 L-6.4 10 L-4.6 2 L-10 -3 L-3 -3Z';
   function medal(svg,rear) {
     const g=add(svg,'g',{transform:rear?'translate(50,182) scale(3.2)':'translate(50,66) scale(3.6)','data-medal':'true'});
@@ -152,6 +152,18 @@
       add(g,'path',{d:'M0 -14 L15 12 H-15Z',fill:c,stroke:'#29251f','stroke-width':1.4,'stroke-linejoin':'round'});
       add(g,'path',{d:'M0 -5 V3',stroke:'#29251f','stroke-width':3.4,'stroke-linecap':'round'});
       add(g,'circle',{cy:7,r:1.9,fill:'#29251f'});
+    } else if(type==='moving'){
+      add(g,'path',{d:'M-13 0 H13 M3 -10 L13 0 L3 10',stroke:'#203d52','stroke-width':6,fill:'none','stroke-linecap':'round','stroke-linejoin':'round'});
+      add(g,'path',{d:'M-13 0 H13 M3 -10 L13 0 L3 10',stroke:c,'stroke-width':3.6,'stroke-dasharray':'5 3',fill:'none','stroke-linecap':'round','stroke-linejoin':'round'});
+    } else if(type==='repair_disabled'||type==='tow_disabled'){
+      if(type==='repair_disabled'){
+        add(g,'path',{d:'M-13 -11 Q-17 -2 -9 3 L5 16 L11 10 L-2 -5 Q1 -13 -7 -15 L-7 -7Z',fill:c,stroke:'#30232a','stroke-width':1.4});
+      }else{
+        add(g,'rect',{x:-15,y:-5,width:19,height:10,rx:5,transform:'rotate(-35 -5 0)',fill:'none',stroke:c,'stroke-width':3});
+        add(g,'rect',{x:-4,y:-5,width:19,height:10,rx:5,transform:'rotate(-35 5 0)',fill:'none',stroke:c,'stroke-width':3});
+      }
+      add(g,'path',{d:'M-13 13 L13 -13',stroke:'#30232a','stroke-width':6,'stroke-linecap':'round'});
+      add(g,'path',{d:'M-13 13 L13 -13',stroke:c,'stroke-width':3.2,'stroke-linecap':'round'});
     } else if(type==='fire'){
       add(g,'path',{d:'M-5 -5 L0 -15 L5 -5 V13 H-5Z',fill:c,stroke:'#3b1d20','stroke-width':1.2});
       add(g,'path',{d:'M-11 11 L11 -11',stroke:'#3b1d20','stroke-width':5,'stroke-linecap':'round'});
@@ -163,17 +175,44 @@
     }
   }
   function drawStatuses(svg,unit,rear) {
-    const stunned=unit.statuses.includes('stun');
-    const faults=['mobility','fire'].filter(s=>unit.statuses.includes(s));
+    const upper=['stun','moving'].filter(k=>unit.statuses.includes(k));
+    const faults=['mobility','fire','tow_disabled','repair_disabled'].filter(s=>unit.statuses.includes(s));
     const cx=rear?256:128,cy=rear?128:256;
     const normal=rear?3.4:4.4,small=rear?2.4:2.6;
-    if(!stunned&&!faults.length)return;
-    if(stunned&&!faults.length){status(svg,'stun',cx,cy,normal);return;}
-    if(stunned)status(svg,'stun',cx,rear?73:190,normal);
-    const y=stunned?(rear?172:320):cy;
-    if(faults.length===1)status(svg,faults[0],cx,y,normal);
-    else faults.forEach((type,i)=>status(svg,type,cx+(i===0?-62:62),y,small));
+    const line=(items,y)=>items.forEach((type,i)=>status(svg,type,cx+(items.length===1?0:i===0?-62:62),y,items.length===1?normal:small));
+    if(upper.length)line(upper,faults.length?(rear?73:190):cy);
+    if(faults.length)line(faults,upper.length?(rear?172:320):cy);
   }
+  // A generic original tracked recovery-vehicle token, not a specific vehicle blueprint.
+  function recoveryArt(art,team,rear){
+    const g=add(art,'g',{transform:rear?'translate(256,128) rotate(-90) scale(1.09)':team==='r'?'translate(128,256) scale(1.09)':'translate(128,256) rotate(180) scale(1.09)','data-art':'arv'});
+    const body=team==='r'?'#78896b':'#a59e78',panel=team==='r'?'#acaa83':'#c4b998';
+    for(const x of [-99,61]){
+      add(g,'rect',{x,y:-222,width:38,height:444,rx:10,fill:'#383d34',stroke:'#252922','stroke-width':3});
+      for(let y=-211;y<215;y+=15)add(g,'path',{d:'M'+(x+4)+' '+y+' H'+(x+34),stroke:'#74786c','stroke-width':3});
+    }
+    add(g,'path',{d:'M-90 -208 H90 V175 L73 213 H-73 L-90 175Z',fill:body,stroke:'#384438','stroke-width':4});
+    add(g,'rect',{x:-70,y:-195,width:140,height:100,rx:5,fill:'#626d55',stroke:'#424a3c','stroke-width':3});
+    for(let y=-185;y<-100;y+=12)add(g,'path',{d:'M-60 '+y+' H60',stroke:'#a5aa8c','stroke-width':3});
+    add(g,'path',{d:'M-66 -78 H64 L75 -44 V103 H-76 V-44Z',fill:panel,stroke:'#4b5543','stroke-width':4});
+    for(const x of [-49,20])add(g,'rect',{x,y:-64,width:34,height:41,rx:5,fill:body,stroke:'#555c48','stroke-width':3});
+    add(g,'rect',{x:-63,y:118,width:126,height:72,rx:5,fill:body,stroke:'#4b5543','stroke-width':3});
+    add(g,'path',{d:'M-57 167 L57 167 M-57 143 L57 143',stroke:'#545e4a','stroke-width':4});
+    add(g,'circle',{cx:0,cy:2,r:34,fill:'#555e4d',stroke:'#343b31','stroke-width':5});
+    add(g,'path',{d:'M-16 0 H16 L24 151 H-24Z',fill:body,stroke:'#374135','stroke-width':5});
+    add(g,'path',{d:'M-13 13 H13 L10 123 H-10Z',fill:panel,stroke:'#58614c','stroke-width':2});
+    add(g,'rect',{x:-26,y:145,width:52,height:20,rx:3,fill:'#4b5141',stroke:'#343b32','stroke-width':3});
+  }
+  function workMark(svg,unit,rear,width,height){
+    if(!unit.work)return;
+    const label={idle:'Idle',tow:'拖曳',repair:'维修',resupply:'补给'}[unit.work];
+    const c={idle:'#bfc6c4',tow:'#9dd5ff',repair:'#8fe1ae',resupply:'#ffd37e'}[unit.work];
+    const x=rear?115:width/2,y=rear?height-18:height-57;
+    const g=add(svg,'g',{'data-work':unit.work});
+    add(g,'rect',{x:x-52,y:y-35,width:104,height:42,rx:7,fill:'#202522','fill-opacity':.86});
+    add(g,'text',{x,y,'text-anchor':'middle','font-size':29,'font-weight':800,fill:c},label);
+  }
+
   function grass(svg) {
     add(svg,'path',{d:'M0 12 Q16 -9 32 12 Q48 -9 64 12 Q80 -9 96 12 Q112 -9 128 12',
       transform:'translate(192,8)',stroke:'#42a66a','stroke-width':6,fill:'none','stroke-linecap':'round','data-terrain':'grass'});
@@ -235,7 +274,7 @@
     }
     return bar;
   }
-  function tile(unit,team,rear=false,index=0) {
+  function tile(unit,team,rear=false,index=0,exposed=false) {
     const width=rear?512:256,height=rear?256:512;
     const svg=node('svg',{viewBox:`0 0 ${width} ${height}`,role:'img',class:'cb-unit','data-unit':unit?.id||'empty','data-orientation':rear?'horizontal':'vertical'});
     svg.style.cssText=`width:100%;height:auto;aspect-ratio:${rear?'2':'1/2'};display:block;overflow:visible;min-width:0`;
@@ -243,7 +282,7 @@
     if(!unit){
       outline(svg,width,height,true);
       if(rear&&index===1){grass(svg);wrench(svg);}
-      if(rear&&index===0)wall(svg,team);
+      if(rear&&index===0&&!exposed)wall(svg,team);
       return svg;
     }
     const hpMax=unit.kind==='arv'?3:4;
@@ -251,10 +290,7 @@
     svg.setAttribute('aria-label',unit.id+(unit.dead?' 退出战斗':` ${unit.hp}/${hpMax} HP ${unit.stars}星 ${unit.statuses.map(s=>labels[s]).join(' ')}`));
     const art=add(svg,'g',{'data-layer':'art',opacity:unit.dead ? .16 : 1});
     if(unit.kind==='arv'){
-      const g=add(art,'g',{transform:rear?'translate(188,40) scale(1.15)':'translate(65,150) scale(1.15)',fill:'none',stroke:col,'stroke-width':6,'stroke-linejoin':'round'});
-      add(g,'rect',{x:5,y:50,width:91,height:62,rx:7});
-      add(g,'path',{d:'M18 50 V26 H65 L88 50 M65 26 L91 3 L117 29'});
-      add(art,'text',{x:rear?245:128,y:rear?213:360,'font-size':36,'text-anchor':'middle',fill:col,'font-weight':650},'ARV');
+      recoveryArt(art,team,rear);
     } else {
       // The hull fills almost the entire slot width. The gun is intentionally
       // allowed to overhang into the central gap / beyond the repair slot.
@@ -266,7 +302,7 @@
     if(unit.smoke==='active'&&!unit.dead)add(svg,'rect',{x:2,y:2,width:width-4,height:height-4,rx:7,fill:'#d3d3d3','fill-opacity':.7,'data-layer':'smoke'});
     outline(svg,width,height);
     if(rear&&index===1)grass(svg);
-    if(rear&&index===0)wall(svg,team);
+    if(rear&&index===0&&!exposed)wall(svg,team);
     // HUD coordinates rotate with the slot; glyphs themselves remain upright.
     add(svg,'text',{x:rear?14:244,y:52,'text-anchor':rear?'start':'end','font-size':50,'font-weight':800,fill:col,'data-label':'true'},unit.id);
     if(unit.dead){
@@ -280,6 +316,7 @@
     drawStatuses(svg,unit,rear);
     bars(svg,unit,rear,width,height);
     if(unit.tow)towMark(svg,width,height);
+    workMark(svg,unit,rear,width,height);
     return svg;
   }
   function render(board){
@@ -291,7 +328,8 @@
       line.className=rear?'cb-armor-rear':'cb-armor-front';
       line.style.cssText='display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;min-width:0;align-items:start';
       units.forEach((u,i)=>{
-        const t=tile(u,team,rear,i);
+        const exposed=[...board[team].front,...board[team].rear].some(x=>x?.kind==='arv'&&x.work==='tow');
+        const t=tile(u,team,rear,i,exposed);
         if(rear)t.style.gridColumn=i===0?'2 / span 2':'4 / span 2';
         line.append(t);
       });
@@ -307,7 +345,22 @@
     divider.style.cssText='position:relative;padding-top:max(0px, calc((100% - 20px) / 3 - 10px));min-width:0';
     const center=document.createElement('div');
     center.style.cssText='position:absolute;left:0;right:0;top:50%;height:1px;background:currentColor;opacity:.4';
-    divider.append(center);root.append(divider);
+    divider.append(center);
+    const terrain=node('svg',{viewBox:'0 0 600 200','aria-hidden':'true','data-terrain':'decoration'});
+    terrain.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;opacity:.44';
+    for(const [x,y] of [[48,70],[230,24],[436,147],[550,70]]){
+      const g=add(terrain,'g',{transform:'translate('+x+','+y+')'});
+      add(g,'path',{d:'M-32 14 Q-26 -18 -10 -8 Q4 -28 17 -11 Q35 -12 38 14Z',fill:'#507c51',opacity:.65});
+      add(g,'path',{d:'M-25 11 Q-20 0 -15 11 Q-10 0 -5 11 Q0 0 5 11 M14 9 Q19 -2 24 9',fill:'none',stroke:'#7db178','stroke-width':2.5,'stroke-linecap':'round'});
+    }
+    for(const [x,y] of [[144,133],[375,47]]){
+      const g=add(terrain,'g',{transform:'translate('+x+','+y+') rotate(-12)'});
+      add(g,'rect',{x:-18,y:-15,width:36,height:30,rx:2,fill:'#af8e67',stroke:'#8c745b','stroke-width':2});
+      add(g,'path',{d:'M0 -17 V17 M-18 -15 L0 -17 L18 -15',stroke:'#dbc19b','stroke-width':2,fill:'none'});
+    }
+    add(terrain,'path',{d:'M263 164 Q300 114 341 162 Q320 186 281 181Z',fill:'#72856b',opacity:.65});
+    add(terrain,'path',{d:'M279 161 Q303 139 326 163',fill:'none',stroke:'#b0bba3','stroke-width':2});
+    divider.append(terrain);root.append(divider);
     row(board.b.front,'b',false);if(!board.b.repairLost)row(board.b.rear,'b',true);
     return root;
   }

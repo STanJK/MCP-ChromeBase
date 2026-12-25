@@ -50,12 +50,12 @@ test('drop a new folder into an already scanned package, register it and call it
   }
   const res = await rpc('tools/list');
   assert.equal(res.id,0);
-  assert.deepEqual(res.result.tools.map(x=>x.name),['armor__unit_action','armor__turn','armor__fire_support','armor__state','counter__add']);
+  assert.deepEqual(res.result.tools.map(x=>x.name),['armor__unit_action','armor__turn','armor__fire_support','armor__round','armor__state','counter__add']);
   assert.equal(JSON.parse((await call('counter__add')).result.content[0].text).count,1);
   assert.equal(JSON.parse((await call('armor__state')).result.content[0].text).turn,1);
   host.detach('counter');
   assert.equal((await call('counter__add')).error.code,-32602);
-  assert.equal((await rpc('tools/list')).result.tools.length,4);
+  assert.equal((await rpc('tools/list')).result.tools.length,5);
 });
 test('full directory reader, including batches beyond one hundred',async()=>{
   const entries = Array.from({length:201},(_,i)=>({name:'x'+i,isDirectory:true}));

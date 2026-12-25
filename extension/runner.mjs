@@ -146,9 +146,10 @@ export function safeView(display) {
         const hp=bounded(u.hp,arv?3:4),dead=u.dead===true||hp===0;
         return {id:u.id,kind:arv?'arv':'tank',hp:dead?0:hp,
           stars:arv?0:bounded(u.stars,2,.5),
-          statuses:['stun','fire','mobility'].filter(k=>Array.isArray(u.statuses)&&u.statuses.includes(k)),
+          statuses:(arv?['stun','moving','repair_disabled','tow_disabled']:['stun','moving','fire','mobility']).filter(k=>Array.isArray(u.statuses)&&u.statuses.includes(k)),
           smoke:arv?'spent':['ready','active','spent'].includes(u.smoke)?u.smoke:'spent',
-          medal:!arv&&u.medal===true,dead,...(u.tow===true?{tow:true}:{})};
+          medal:!arv&&u.medal===true,dead,...(u.tow===true?{tow:true}:{}),
+          ...(!dead&&(arv?['idle','tow','repair','resupply']:['repair','resupply']).includes(u.work)?{work:u.work}:{})};
       };
       board[team]={front:Array.from({length:6},(_,i)=>slot(source?.front?.[i])),
         rear:Array.from({length:2},(_,i)=>slot(source?.rear?.[i])),

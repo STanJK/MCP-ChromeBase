@@ -97,3 +97,27 @@ test('renderer draws both sides facing inward and keeps smoke below status overl
     delete globalThis.ChromeBaseArmorView;
   }
 });
+
+test('ARV work states, ability faults and moving markers are whitelisted; dragging hides the wall',async()=>{
+  const s=newGame(),u=s.units.find(u=>u.id==='R-ARV');
+  u.statuses=['repair_disabled','tow_disabled'];u.movingUntil=3;
+  s.jobs.r={kind:'clear_wreck',target:'R01',due:3};
+  const board=safeView(view(s)).board;
+  assert.equal(board.r.rear[0].work,'tow');
+  assert.deepEqual(board.r.rear[0].statuses,['moving','repair_disabled','tow_disabled']);
+  class E{constructor(tag){this.tag=tag;this.attrs={};this.children=[];this.style={};}setAttribute(k,v){this.attrs[k]=v;}append(...nodes){this.children.push(...nodes);}}
+  globalThis.document={createElement:tag=>new E(tag),createElementNS:(_,tag)=>new E(tag)};
+  try{
+    const {readFile}=await import('node:fs/promises');
+    const source=await readFile(new URL('../extension/board-view.js',import.meta.url),'utf8');
+    await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+    const root=globalThis.ChromeBaseArmorView.render(board);
+    const arv=root.children[1].children[0];
+    assert.ok(arv.children.some(n=>n.attrs['data-work']==='tow'));
+    assert.ok(!arv.children.some(n=>n.attrs['data-cover']==='wall'));
+    assert.ok(arv.children.some(n=>n.attrs['data-status']==='moving'));
+    assert.ok(arv.children[0].children.some(n=>n.attrs['data-art']==='arv'));
+    assert.ok(root.children[3].children.some(n=>n.attrs['data-terrain']==='decoration'));
+    assert.ok(root.children[5].children[0].children.some(n=>n.attrs['data-cover']==='wall'));
+  }finally{delete globalThis.document;delete globalThis.ChromeBaseArmorView;}
+});
